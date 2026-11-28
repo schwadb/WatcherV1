@@ -220,6 +220,12 @@ check("news: summaries are short, clean text and never just the title", all(len(
 _og = news.og_image('<html><head><meta content="https://x.org/pic.jpg" property="og:image"><meta property="og:title" content="t"></head></html>')
 check("news: og:image found whatever the attribute order", _og == "https://x.org/pic.jpg" and news.og_image("<html></html>") == "")
 
+from app.sources import newsvideo as _nv
+_yt = lambda name: _nv.parse_live((FX / "youtube" / f"{name}.html").read_text(encoding="utf-8"))
+check("news video: live channel page gives its live video id", _yt("live") == "CQn_jV4_6Vg")
+check("news video: a bot-check page still points at the live video", _yt("botcheck") == "HvZt-nh9sGg")
+check("news video: a channel that isn't live, or only has a scheduled stream, gives nothing", _yt("offline") is None and _yt("upcoming") is None)
+
 # ---- spotify + screen schedule ----------------------------------------------------------------
 raw_np = {"is_playing": True, "progress_ms": 30000, "currently_playing_type": "track", "item": {"name": "Song", "duration_ms": 120000, "artists": [{"name": "A"}, {"name": "B"}], "album": {"name": "Album", "images": [{"url": "big"}, {"url": "mid"}, {"url": "small"}]}}}
 npd = spotify.parse_now_playing(raw_np)

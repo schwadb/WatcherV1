@@ -190,6 +190,13 @@ check("pages: unknown names dropped, home first, pages in their fixed order", ok
 const badVideo = await api("/api/settings", { method: "PUT", json: { config: { news: { video: "qvc" } } } });
 check("pages: unknown news channel falls back to off", badVideo.status === 200 && (await api("/api/config")).data.news_page.video === "off", JSON.stringify(badVideo.data));
 await api("/api/settings", { method: "PUT", json: { config: { news: { video: "abc" } } } });
+const liveOn = (await api("/api/news/live")).data;
+check("news live: chosen channel first, a live backup after it (mock streams)", liveOn.preferred === "abc" && liveOn.streams.length === 2 && liveOn.streams[0].name === "ABC News Live" && /^[\w-]{11}$/.test(liveOn.streams[0].video_id) && liveOn.streams[1].key === "nbc", JSON.stringify(liveOn));
+const skyOk = await api("/api/settings", { method: "PUT", json: { config: { news: { video: "sky" } } } });
+check("news live: the new channels can be chosen", skyOk.status === 200 && (await api("/api/config")).data.news_page.video === "sky" && (await api("/api/news/live")).data.streams[0].name === "Sky News");
+await api("/api/settings", { method: "PUT", json: { config: { news: { video: "off" } } } });
+check("news live: nothing to play when the video is off", (await api("/api/news/live")).data.streams.length === 0);
+await api("/api/settings", { method: "PUT", json: { config: { news: { video: "abc" } } } });
 const badClock = await api("/api/settings", { method: "PUT", json: { config: { clock: { style: "sideways" } } } });
 check("unknown clock style rejected", badClock.status === 422 && /clock.style/.test((badClock.data.errors || []).join(" ")), JSON.stringify(badClock.data));
 const ledClock = await api("/api/settings", { method: "PUT", json: { config: { clock: { style: "led" } } } });
@@ -272,6 +279,16 @@ check("no page errors", errors.length === 0, errors.join(" | "));
 // the TV page: V opens the globe inside the dashboard (the stub stands in for the app)
 const tv = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
 const tvErrors = []; tv.on("pageerror", (e) => tvErrors.push(e.message));
+// A stand-in for YouTube's player script, so the News page check needs no internet: the first
+// live channel (YouTube's sample video in mock mode) "errors" and the second one "plays".
+await tv.route("https://www.youtube.com/iframe_api", (route) => route.fulfill({ contentType: "text/javascript", body: `
+  window.YT = { PlayerState: { ENDED: 0, PLAYING: 1 }, Player: function (id, opts) {
+    const f = document.createElement("iframe"); f.id = id; f.src = "about:blank#" + opts.videoId; f.title = "stub player";
+    document.getElementById(id).replaceWith(f);
+    this.destroy = () => f.remove(); this.mute = () => {}; this.playVideo = () => {};
+    setTimeout(() => { opts.events.onReady({ target: this }); if (opts.videoId === "M7lc1UVf-VE") opts.events.onError({ data: 150 }); else opts.events.onStateChange({ data: 1 }); }, 200);
+  } };
+  if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();` }));
 await tv.goto(base + "/", { waitUntil: "load" });
 await tv.waitForTimeout(2500); await tv.keyboard.press("Escape");
 check("Globe button is on the TV menu", await tv.$eval("#globe-btn", (el) => !el.classList.contains("hidden")));
@@ -357,8 +374,9 @@ const spPage = await tv.evaluate(() => ({ cls: document.body.className, games: d
 check("sports page: today's games with the league chips", /page-sports/.test(spPage.cls) && spPage.games > 0 && /games/.test(spPage.meta) && spPage.chips > 1, JSON.stringify(spPage));
 await flip();
 await tv.waitForFunction(() => document.querySelectorAll("#news-cards .ncard").length >= 3, null, { timeout: 5000 }).catch(() => {});
-const newsInfo = await tv.evaluate(() => ({ ...{ cls: document.body.className }, n: document.querySelectorAll("#news-cards .ncard").length, pics: document.querySelectorAll("#news-cards .ncard .pic:not(.none)").length, video: !document.getElementById("news-video").classList.contains("hidden"), src: (document.querySelector("#news-video iframe") || {}).src || "", visible: getComputedStyle(document.querySelector(".newspage")).display, hiddenWx: getComputedStyle(document.querySelector(".weather")).display }));
-check("news page: cards with pictures and the live channel frame; the home panels are hidden", /page-news/.test(newsInfo.cls) && /\bpg\b/.test(newsInfo.cls) && newsInfo.n >= 3 && newsInfo.pics >= 2 && newsInfo.video && /youtube\.com\/embed\/live_stream\?channel=UCBi2mrWuNuyYy4gbM6fU18Q/.test(newsInfo.src) && newsInfo.visible === "grid" && newsInfo.hiddenWx === "none", JSON.stringify(newsInfo));
+await tv.waitForFunction(() => document.getElementById("news-video").dataset.state === "playing", null, { timeout: 8000 }).catch(() => {});
+const newsInfo = await tv.evaluate(() => ({ ...{ cls: document.body.className }, n: document.querySelectorAll("#news-cards .ncard").length, pics: document.querySelectorAll("#news-cards .ncard .pic:not(.none)").length, video: !document.getElementById("news-video").classList.contains("hidden"), state: document.getElementById("news-video").dataset.state, playing: document.getElementById("news-video").dataset.video, src: (document.querySelector("#news-video iframe") || {}).src || "", label: document.getElementById("news-video-label").textContent, visible: getComputedStyle(document.querySelector(".newspage")).display, hiddenWx: getComputedStyle(document.querySelector(".weather")).display }));
+check("news page: cards with pictures and a live video by its id; a channel that errors hands over to the next live one", /page-news/.test(newsInfo.cls) && /\bpg\b/.test(newsInfo.cls) && newsInfo.n >= 3 && newsInfo.pics >= 2 && newsInfo.video && newsInfo.state === "playing" && newsInfo.playing === "aqz-KE-bpKQ" && /aqz-KE-bpKQ/.test(newsInfo.src) && /LIVE\s*NBC News NOW · muted/.test(newsInfo.label) && newsInfo.visible === "grid" && newsInfo.hiddenWx === "none", JSON.stringify(newsInfo));
 await flip();
 const back = await pageState();
 const frameLeft = await tv.evaluate(() => document.getElementById("news-video-frame").innerHTML.length);

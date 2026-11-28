@@ -1020,7 +1020,8 @@ async def globe_autostart(request: Request):
 
 CLOCK_STYLES = ("classic", "neon", "led", "hud", "rings")
 PAGE_KEYS = ("home", "weather", "photos", "family", "sports", "news")
-NEWS_VIDEO = {"off": "", "abc": "UCBi2mrWuNuyYy4gbM6fU18Q", "nbc": "UCeY0bbntWzzVIaj2z3QigXg", "cbs": "UC8p1vwvWtl6T73JiExfWs1g"}  # YouTube channel ids of the free 24/7 news streams
+from .sources.newsvideo import CHANNELS as _NEWS_CHANNELS  # noqa: E402
+NEWS_VIDEO = {"off": "", **{k: v[1] for k, v in _NEWS_CHANNELS.items()}}  # YouTube channel ids of the free 24/7 news streams
 
 
 STOCK_TYPES_FIRST = ("Common Stock", "ETP", "ETF")
@@ -1067,6 +1068,20 @@ async def news_catalog(request: Request):
     from .sources.news import FEED_CATALOG
 
     return {"groups": FEED_CATALOG}
+
+
+@router.get("/api/news/live")
+async def news_live(request: Request):
+    """The live news videos the News page can play: the chosen channel first, then live backups."""
+    from .sources import newsvideo
+
+    settings = _settings(request)
+    preferred = str((settings.cfg.get("news") or {}).get("video", "abc"))
+    if preferred == "off" or preferred not in newsvideo.CHANNELS:
+        return {"preferred": preferred, "streams": []}
+    if settings.mock:
+        return {"preferred": preferred, "streams": newsvideo.mock_streams(preferred)}
+    return {"preferred": preferred, "streams": await newsvideo.streams(request.app.state.client, preferred)}
 
 
 @router.get("/api/news/find")

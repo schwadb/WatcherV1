@@ -304,8 +304,13 @@ on every page; Home is the normal layout and is always first.
 - **Family**: the calendar on the left; to-do, note, packages and messages on the right.
 - **Sports**: today's scoreboard (the same one as ☰ → Scores), refreshed every 30 seconds.
 - **News**: headline cards with pictures, the source and how old each story is,
-  rotating every 20 seconds, and (Settings → News feeds → News page) a live news
-  channel playing muted beside them: ABC News Live, NBC News NOW or CBS News 24/7.
+  rotating every 20 seconds, and a live news channel playing muted beside them.
+  Settings → News feeds → News page picks the channel: ABC News Live, NBC News NOW,
+  CBS News 24/7, LiveNOW from FOX, Sky News, Bloomberg TV, Al Jazeera English,
+  DW News or FRANCE 24 English (or Off). The dashboard looks up which video each
+  channel has live right now; if your channel isn't streaming, or its video won't
+  play within 30 seconds, the next live channel in that list takes over. If none
+  play, the box says so and tries again five minutes later.
   Pictures come from the feeds themselves; for headlines without one the
   dashboard fetches the article's preview picture (turn that off there if you like).
 

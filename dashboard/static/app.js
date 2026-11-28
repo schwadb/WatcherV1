@@ -1143,7 +1143,6 @@
 
   // ---------- pages: the board cycles through layouts (Settings → Pages) ------------------------
   const PAGE_KEYS = ["home", "weather", "photos", "family", "sports", "news"];
-  const NEWS_STREAMS = { abc: ["UCBi2mrWuNuyYy4gbM6fU18Q", "ABC News Live"], nbc: ["UCeY0bbntWzzVIaj2z3QigXg", "NBC News NOW"], cbs: ["UC8p1vwvWtl6T73JiExfWs1g", "CBS News 24/7"] };
   const pages = { list: ["home"], index: 0, current: "home", timer: null, paused: false, scoresTimer: null, newsTimer: null, newsOffset: 0 };
   function pageList() {
     const wanted = (cfg("pages.list", PAGE_KEYS) || []).map(String);
@@ -1172,7 +1171,7 @@
     renderNext();
     drawPageDots();
     if (prev === "sports") { clearInterval(pages.scoresTimer); pages.scoresTimer = null; }
-    if (prev === "news") { clearInterval(pages.newsTimer); pages.newsTimer = null; $("news-video-frame").innerHTML = ""; }
+    if (prev === "news") { clearInterval(pages.newsTimer); pages.newsTimer = null; newsVideo(false); }
     if (key === "sports") { scoresLoad(SCORES_PAGE); pages.scoresTimer = setInterval(() => scoresLoad(SCORES_PAGE), 30000); }
     if (key === "news") { pages.newsOffset = 0; newsVideo(true); renderNewsPage(); pages.newsTimer = setInterval(() => { pages.newsOffset += newsCardCount(); renderNewsPage(); }, 20000); }
     if (key === "photos" || prev === "photos") applyPhotoFit();
@@ -1229,17 +1228,100 @@
       return `<article class="ncard">${pic}<div class="body"><div class="src">${escapeHTML(h.source)}<span class="ago">${escapeHTML(when)}</span></div><div class="ttl">${escapeHTML(h.title)}</div>${h.summary ? `<div class="sum">${escapeHTML(h.summary)}</div>` : ""}</div></article>`;
     }).join("");
   }
-  function newsVideo(on) {
-    const key = cfg("news_page.video", "abc");
-    const stream = NEWS_STREAMS[key];
-    const box = $("news-video"), frame = $("news-video-frame");
-    const show = on && !!stream;
+  // Live news video: the server finds which channels are live right now (/api/news/live) and the
+  // TV plays the first one through YouTube's player. If it errors or hasn't started after 30 s, the
+  // next live channel is tried; if none play, a note says so and it tries again in five minutes.
+  const nv = { token: 0, player: null, list: [], i: 0, watchdog: null, api: null };
+  function ytApi() {
+    if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
+    if (nv.api) return nv.api;
+    nv.api = new Promise((resolve, reject) => {
+      const before = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => { if (typeof before === "function") before(); resolve(window.YT); };
+      const tag = document.createElement("script");
+      tag.src = "https://www.youtube.com/iframe_api";
+      tag.async = true;
+      tag.onerror = () => { nv.api = null; reject(new Error("the YouTube player didn't load")); };
+      document.head.appendChild(tag);
+      setTimeout(() => { if (!(window.YT && window.YT.Player)) { nv.api = null; reject(new Error("the YouTube player didn't load")); } }, 15000);
+    });
+    return nv.api;
+  }
+  function newsVideoState(state, label, note = "") {
+    $("news-video").dataset.state = state;
+    $("news-video-label").innerHTML = label;
+    if (note) $("news-video-frame").innerHTML = `<div class="nv-msg">${escapeHTML(note)}</div>`;
+  }
+  function newsVideoStop() {
+    nv.token++;
+    clearTimeout(nv.watchdog);
+    if (nv.player) { try { nv.player.destroy(); } catch (e) { /* already gone */ } nv.player = null; }
+    $("news-video-frame").innerHTML = "";
+  }
+  async function newsVideo(on) {
+    const key = String(cfg("news_page.video", "abc") || "off");
+    const box = $("news-video");
+    const show = on && key !== "off";
     box.classList.toggle("hidden", !show);
     $("news-cards").parentElement.classList.toggle("with-video", show);
-    if (!show) { frame.innerHTML = ""; return; }
-    frame.innerHTML = `<iframe src="https://www.youtube.com/embed/live_stream?channel=${stream[0]}&autoplay=1&mute=1&controls=0&rel=0&playsinline=1" title="${escapeHTML(stream[1])}" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
-    $("news-video-label").innerHTML = `<b>● LIVE</b>${escapeHTML(stream[1])} · muted`;
+    newsVideoStop();
+    if (!show) { box.dataset.state = "off"; return; }
+    const token = nv.token;
+    newsVideoState("loading", "Finding a live news channel…", "Finding a live news channel…");
+    let list = [];
+    try { list = (await getJSON("/api/news/live")).streams || []; } catch (e) { list = []; }
+    if (token !== nv.token) return;
+    if (!list.length) {
+      newsVideoState("none", "Live video", "No live news channel is streaming right now. Trying again in a few minutes.");
+      nv.watchdog = setTimeout(() => { if (token === nv.token && pages.current === "news") newsVideo(true); }, 300000);
+      return;
+    }
+    nv.list = list; nv.i = 0;
+    try { await ytApi(); } catch (e) {
+      if (token !== nv.token) return;
+      // No player script (blocked or offline): a plain embed of the first live video still has a chance.
+      const s0 = list[0];
+      $("news-video-frame").innerHTML = `<iframe src="https://www.youtube.com/embed/${encodeURIComponent(s0.video_id)}?autoplay=1&mute=1&controls=0&rel=0&playsinline=1" title="${escapeHTML(s0.name)}" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+      newsVideoState("embed", `<b>● LIVE</b>${escapeHTML(s0.name)} · muted`);
+      return;
+    }
+    if (token !== nv.token) return;
+    newsVideoPlay(token);
   }
+  function newsVideoPlay(token) {
+    const s = nv.list[nv.i];
+    if (!s) {
+      newsVideoState("error", "Live video", "The live channels won't play right now. Trying again in a few minutes.");
+      nv.watchdog = setTimeout(() => { if (token === nv.token && pages.current === "news") newsVideo(true); }, 300000);
+      return;
+    }
+    const next = () => {
+      if (token !== nv.token) return;
+      clearTimeout(nv.watchdog);
+      if (nv.player) { try { nv.player.destroy(); } catch (e) { /* ignore */ } nv.player = null; }
+      nv.i += 1;
+      newsVideoPlay(token);
+    };
+    $("news-video-frame").innerHTML = '<div id="news-yt"></div>';
+    newsVideoState("loading", `<b>● LIVE</b>${escapeHTML(s.name)} · starting…`);
+    $("news-video").dataset.video = s.video_id;
+    nv.player = new window.YT.Player("news-yt", {
+      videoId: s.video_id, width: "100%", height: "100%",
+      playerVars: { autoplay: 1, mute: 1, controls: 0, rel: 0, playsinline: 1, iv_load_policy: 3, disablekb: 1, origin: location.origin },
+      events: {
+        onReady: (e) => { try { e.target.mute(); e.target.playVideo(); } catch (err) { /* ignore */ } },
+        onStateChange: (e) => {
+          if (token !== nv.token) return;
+          if (e.data === window.YT.PlayerState.PLAYING) { clearTimeout(nv.watchdog); newsVideoState("playing", `<b>● LIVE</b>${escapeHTML(s.name)} · muted`); }
+          if (e.data === window.YT.PlayerState.ENDED) next();
+        },
+        onError: next,
+      },
+    });
+    clearTimeout(nv.watchdog);
+    nv.watchdog = setTimeout(next, 30000);
+  }
+
 
   // ---------- photos -------------------------------------------------------------------------
   const slideshow = { list: [], index: -1, front: "a", timer: null, seconds: 20 };
