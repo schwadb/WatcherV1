@@ -67,6 +67,10 @@ button:disabled { opacity: 0.5; cursor: default; }
 .item.cd { grid-template-columns: 1fr 9rem 3.5rem auto; }
 .item.feed { grid-template-columns: 7rem 1fr auto; }
 .item.mk { grid-template-columns: 6.5rem 1fr auto auto; }
+.item.cam { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+.item.cam > input, .item.cam > select { width: 100%; min-width: 0; box-sizing: border-box; }
+.item.cam .uid, .item.cam .address, .item.cam .username, .item.cam .password, .item.cam .check { grid-column: 1 / -1; }
+.item.cam.battery .address, .item.cam.wired .uid { display: none; }
 .item.mk .sym { font-weight: 700; font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; }
 .item.mk .mv { display: flex; gap: 0.25rem; }
 .item.mk .mv button { min-height: auto; padding: 0.3rem 0.55rem; background: transparent; border: 1px solid var(--edge); color: var(--text); }

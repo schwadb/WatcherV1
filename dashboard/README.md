@@ -285,6 +285,7 @@ Settings → Pages. The TV flips through full-screen pages with a soft crossfade
 on every page; Home is the normal layout and is always first.
 
 - **Markets**: your stocks, commodities and crypto; see [Markets page](#markets-page).
+- **Cameras**: your Reolink cameras; see [Cameras (Reolink)](#cameras-reolink).
 - **Weather**: a large radar on the right; on the left, three panels take turns
   every 20 seconds with a left-to-right wipe (Today → 10-Day → Details):
   - **Today**: current conditions, today's outlook, the sun arc and "rain starts
@@ -318,6 +319,42 @@ on every page; Home is the normal layout and is always first.
 Untick a page to leave it out. With a keyboard on the TV, ← → flip pages, P
 pauses the cycling, and a swipe flips on a touch screen. Cycling waits while a
 full-screen panel (radar, globe, scoreboard, music) is open or the screen is off.
+
+### Cameras (Reolink)
+
+Settings → Cameras. Reolink battery cameras (Argus) and the basic E1 have no standard
+video stream; they only talk to the Reolink app. The dashboard reaches them through
+[Neolink.NET](https://github.com/borexola/neolink.net), a free open-source bridge that
+speaks the app's protocol. It is unofficial (Reolink doesn't support it) and its battery
+camera support is marked beta.
+
+1. **Install the camera bridge** on that card. It downloads Microsoft's .NET 10 build
+   tools into a temporary folder, builds the bridge (5 to 10 minutes, about 1 GB free
+   while building), deletes the tools, and keeps the finished bridge (about 110 MB) in
+   `~/.local/share/watcher-dashboard/neolink`. No Docker, nothing system-wide.
+2. **Add your cameras.** For a **battery camera (Argus)** enter its **UID** (Reolink app →
+   the camera → ⚙ → Device info). For a **plugged-in camera (E1)** enter its **IP
+   address** (same screen, network info; give it a fixed address in your router so it
+   doesn't change). Username is usually `admin`; the password is the camera's own.
+3. Tick **Cameras** in Settings → Pages.
+
+On the TV the Cameras page shows every camera. Plugged-in cameras play live. Battery
+cameras show the last picture they took and their charge, and are **only streamed while
+they are awake**, so the dashboard never keeps them from sleeping. When a battery camera
+wakes up (its motion sensor fired) it **pops up full-screen** for 30 seconds (adjustable;
+Escape or a click closes it), and keeps playing in its tile for the rest of that time.
+
+Privacy: the bridge listens only on the dashboard computer itself (127.0.0.1), camera
+passwords are kept in `data/camera_secrets.json` and the bridge's own config (both
+readable only by your user), and the cameras are refused to anyone coming in through
+remote access. Live video plays on the TV; on another device the page shows the latest
+pictures.
+
+If a camera won't connect: check the UID or address and password, keep the password to
+letters and digits (some special characters upset Reolink's firmware), and make sure the
+camera and the dashboard computer are on the same network. Battery cameras answer only
+while awake, so wave at one (or open it in the Reolink app) to wake it while testing.
+The bridge's log: `journalctl --user -u cameras -f`.
 
 ### Markets page
 

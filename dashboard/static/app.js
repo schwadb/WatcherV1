@@ -1281,8 +1281,218 @@
   function mkStart() { mkShow(0, false); mkSchedule(); }
   function mkStop() { clearTimeout(mk.timer); mk.timer = null; }
 
+  // ---------- Cameras: Reolink cameras through the Neolink.NET bridge on this computer ----------------
+  // The bridge sends live video as fragmented MP4 over a WebSocket (first a text message with the
+  // codec, then an init segment, then fragments), which plays straight into a <video> via Media
+  // Source Extensions. Battery cameras are only streamed while they are awake (their motion sensor
+  // woke them), for at most the pop-up time, so the dashboard never keeps an Argus from sleeping.
+  class CamPlayer {
+    constructor(video, url, onState) { this.video = video; this.url = url; this.onState = onState || (() => {}); this.wanted = false; this.retry = 2000; }
+    start() { this.wanted = true; this.connect(); }
+    connect() {
+      if (!this.wanted) return;
+      const ws = new WebSocket(this.url);
+      ws.binaryType = "arraybuffer";
+      this.ws = ws; this.queue = []; this.sb = null;
+      this.onState("starting");
+      ws.onmessage = (e) => {
+        if (typeof e.data === "string") {
+          let meta = {};
+          try { meta = JSON.parse(e.data); } catch (err) { return; }
+          if (meta.type !== "init") return;
+          if (!window.MediaSource || !MediaSource.isTypeSupported(meta.mime)) { this.onState("unsupported", meta); this.wanted = false; ws.close(); return; }
+          this.mime = meta.mime;
+          this.ms = new MediaSource();
+          this.video.src = URL.createObjectURL(this.ms);
+          this.ms.addEventListener("sourceopen", () => {
+            try { this.sb = this.ms.addSourceBuffer(this.mime); } catch (err) { this.onState("error"); ws.close(); return; }
+            this.sb.mode = "segments";
+            this.sb.addEventListener("updateend", () => this.pump());
+            this.pump();
+          }, { once: true });
+          return;
+        }
+        this.queue.push(e.data);
+        this.pump();
+      };
+      ws.onclose = () => {
+        if (this.ws !== ws) return;
+        this.teardown();
+        if (this.wanted) { this.onState("reconnecting"); this.timer = setTimeout(() => this.connect(), this.retry); this.retry = Math.min(15000, this.retry * 1.6); }
+      };
+      this.video.onplaying = () => { this.retry = 2000; this.onState("live"); };
+    }
+    pump() {
+      const sb = this.sb, v = this.video;
+      if (!sb || sb.updating || !this.queue.length) return;
+      try { sb.appendBuffer(this.queue.shift()); } catch (err) { this.queue.length = 0; return; }
+      if (v.buffered.length) {
+        const end = v.buffered.end(v.buffered.length - 1);
+        if (end - v.currentTime > 2.5) v.currentTime = Math.max(0, end - 0.5);  // stay near live
+        if (v.paused) v.play().catch(() => {});
+        const start = v.buffered.start(0);
+        if (end - start > 30 && !sb.updating) setTimeout(() => { try { if (!sb.updating) sb.remove(start, end - 15); } catch (err) { /* ignore */ } }, 0);
+      }
+    }
+    teardown() {
+      this.sb = null; this.queue = [];
+      if (this.video.src) { try { URL.revokeObjectURL(this.video.src); } catch (err) { /* ignore */ } }
+      this.video.removeAttribute("src"); this.video.load();
+    }
+    stop() {
+      this.wanted = false; clearTimeout(this.timer);
+      const ws = this.ws; this.ws = null;
+      if (ws) { try { ws.close(); } catch (err) { /* ignore */ } }
+      this.teardown();
+      this.onState("stopped");
+    }
+    // The current frame as a JPEG, so a sleeping camera keeps showing what it last saw.
+    capture() {
+      const v = this.video;
+      if (!v.videoWidth) return null;
+      const scale = Math.min(1, 960 / v.videoWidth);
+      const c = document.createElement("canvas");
+      c.width = Math.round(v.videoWidth * scale); c.height = Math.round(v.videoHeight * scale);
+      c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+      return new Promise((res) => c.toBlob(res, "image/jpeg", 0.8));
+    }
+  }
+  const cams = { status: null, tiles: new Map(), players: new Map(), liveUntil: {}, seenWake: {}, popup: null, loadedAt: Date.now() / 1000 };
+  const camLocal = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  const camUrl = (slug, stream) => `ws://127.0.0.1:${(cams.status || {}).ws_port || 8655}/api/stream?path=/${encodeURIComponent(slug)}/${stream}`;
+  async function camSaveStill(slug, player) {
+    try {
+      const blob = await player.capture();
+      if (blob) await fetch(`/api/cameras/${encodeURIComponent(slug)}/still`, { method: "PUT", body: blob, headers: { "Content-Type": "image/jpeg" } });
+    } catch (err) { /* a picture is a nicety */ }
+  }
+  function camAgo(ts) { return ts ? ago(Math.max(0, Date.now() / 1000 - ts)) : ""; }
+  function camTile(c) {
+    let t = cams.tiles.get(c.slug);
+    if (t) return t;
+    t = document.createElement("div");
+    t.className = "cam-tile"; t.dataset.slug = c.slug;
+    t.innerHTML = `<img class="cam-still" alt=""><video class="cam-video" muted playsinline></video><div class="cam-bar"><b class="cam-name"></b><span class="cam-state"></span><span class="cam-batt"></span></div>`;
+    cams.tiles.set(c.slug, t);
+    return t;
+  }
+  function camWantsLive(c) {
+    if (!camLocal || pages.current !== "cameras" || document.body.classList.contains("overlay-open") || document.body.classList.contains("screen-off")) return false;
+    if (c.kind === "wired") return c.online;
+    return c.awake && (cams.liveUntil[c.slug] || 0) > Date.now();
+  }
+  function camApply() {
+    const st = cams.status;
+    if (!st) return;
+    for (const c of st.cameras) {
+      const t = cams.tiles.get(c.slug);
+      if (!t) continue;
+      const want = camWantsLive(c);
+      let p = cams.players.get(c.slug);
+      if (want && !p) {
+        p = new CamPlayer(t.querySelector(".cam-video"), camUrl(c.slug, "subStream"), (s) => { t.dataset.live = s; camLabel(c.slug); });
+        cams.players.set(c.slug, p);
+        p.start();
+      } else if (!want && p) {
+        cams.players.delete(c.slug);
+        if (c.kind === "battery") camSaveStill(c.slug, p).finally(() => p.stop()); else p.stop();
+        t.dataset.live = "stopped";
+      }
+      camLabel(c.slug);
+    }
+  }
+  function camLabel(slug) {
+    const st = cams.status, t = cams.tiles.get(slug);
+    const c = st && st.cameras.find((x) => x.slug === slug);
+    if (!c || !t) return;
+    const live = t.dataset.live === "live";
+    t.classList.toggle("is-live", live);
+    const img = t.querySelector(".cam-still");
+    if (c.still_at && img.dataset.at !== String(c.still_at)) { img.src = `/api/cameras/${encodeURIComponent(slug)}/still.jpg?t=${Math.round(c.still_at)}`; img.dataset.at = String(c.still_at); }
+    if (!c.still_at && !img.getAttribute("src")) img.src = `/api/cameras/${encodeURIComponent(slug)}/still.jpg`;
+    t.querySelector(".cam-name").textContent = c.name;
+    let state;
+    if (live) state = '<i class="cam-dot"></i>LIVE';
+    else if (t.dataset.live === "starting" || t.dataset.live === "reconnecting") state = "Connecting…";
+    else if (t.dataset.live === "unsupported") state = "This browser can't play this camera's video";
+    else if (c.kind === "battery" && !c.awake) state = `Asleep${c.still_at ? ` · picture from ${escapeHTML(camAgo(c.still_at))}` : ""}`;
+    else if (!c.online) state = "Offline";
+    else if (!camLocal) state = "Live video plays on the TV";
+    else state = c.kind === "battery" ? "Awake" : "";
+    t.querySelector(".cam-state").innerHTML = state;
+    const b = c.battery;
+    t.querySelector(".cam-batt").textContent = b && b.percent != null ? `${b.charging ? "⚡" : "🔋"} ${b.percent}%` : "";
+    t.classList.toggle("asleep", c.kind === "battery" && !c.awake);
+  }
+  function renderCameras(st) {
+    cams.status = st;
+    const grid = $("cam-grid");
+    const n = st.cameras.length;
+    grid.style.gridTemplateColumns = `repeat(${n <= 1 ? 1 : n <= 4 ? 2 : n <= 6 ? 3 : 4}, 1fr)`;
+    const want = st.cameras.map((c) => camTile(c));
+    if (want.length !== grid.children.length || want.some((t, i) => grid.children[i] !== t)) grid.replaceChildren(...want);
+    $("cam-note").textContent = !st.installed ? "The camera bridge isn't installed yet (Settings → Cameras)" : !st.bridge_ok ? "Waiting for the camera bridge…" : "";
+    for (const c of st.cameras) {
+      // A battery camera that just woke up: stream it for the pop-up time, and pop it up if wanted.
+      if (c.kind === "battery" && c.woke_at && c.woke_at > (cams.seenWake[c.slug] || cams.loadedAt - 5)) {
+        cams.seenWake[c.slug] = c.woke_at;
+        cams.liveUntil[c.slug] = Date.now() + st.popup_seconds * 1000;
+        if (c.popup) camPopupOpen(c, "motion");
+      }
+    }
+    camApply();
+  }
+  function camPopupOpen(c, why) {
+    if (!camLocal || document.body.classList.contains("screen-off")) return;
+    if (cams.popup && cams.popup.slug !== c.slug) return;  // one at a time; the other shows on the Cameras page
+    const secs = (cams.status || {}).popup_seconds || 30;
+    if (cams.popup) { cams.popup.until = Date.now() + secs * 1000; return; }
+    const v = $("cam-full-video");
+    $("cam-full-name").textContent = c.name;
+    $("cam-full-why").textContent = why === "motion" ? "motion" : "";
+    $("cam-full-still").src = `/api/cameras/${encodeURIComponent(c.slug)}/still.jpg?t=${Date.now()}`;
+    const box = $("cam-full");
+    box.classList.remove("hidden", "is-live");
+    const start = (stream) => {
+      const p = new CamPlayer(v, camUrl(c.slug, stream), (s) => {
+        box.classList.toggle("is-live", s === "live");
+        if (s === "unsupported" && stream === "mainStream") { cams.popup.player = start("subStream"); }  // H.265 main stream: use the sub stream
+      });
+      p.start();
+      return p;
+    };
+    cams.popup = { slug: c.slug, until: Date.now() + secs * 1000, player: null };
+    $("cam-full-left").textContent = `${secs}s`;
+    cams.popup.player = start("mainStream");
+    cams.popup.tick = setInterval(() => {
+      const left = Math.max(0, Math.round((cams.popup.until - Date.now()) / 1000));
+      $("cam-full-left").textContent = `${left}s`;
+      if (left <= 0) camPopupClose();
+    }, 500);
+    updateOverlayClass();
+  }
+  function camPopupClose() {
+    const pop = cams.popup;
+    if (!pop) return;
+    cams.popup = null;
+    clearInterval(pop.tick);
+    const p = pop.player;
+    if (p) camSaveStill(pop.slug, p).finally(() => p.stop());
+    $("cam-full").classList.add("hidden");
+    updateOverlayClass();
+    camApply();
+  }
+  function startCameras() {
+    $("cam-full").addEventListener("click", camPopupClose);
+    const tick = async () => {
+      try { renderCameras(await getJSON("/api/cameras/status")); } catch (err) { /* the next tick tries again */ }
+      setTimeout(tick, 2000);
+    };
+    tick();
+  }
+
   // ---------- pages: the board cycles through layouts (Settings → Pages) ------------------------
-  const PAGE_KEYS = ["home", "weather", "photos", "family", "sports", "news", "markets"];
+  const PAGE_KEYS = ["home", "weather", "photos", "family", "sports", "news", "markets", "cameras"];
   const pages = { list: ["home"], index: 0, current: "home", timer: null, paused: false, scoresTimer: null, newsTimer: null, newsOffset: 0 };
   function pageList() {
     const wanted = (cfg("pages.list", PAGE_KEYS) || []).map(String);
@@ -1292,6 +1502,7 @@
       if (k === "family") return cfg("panels.calendar", true) !== false || cfg("panels.todo", true) !== false;
       if (k === "news") return cfg("panels.news", true) !== false;
       if (k === "markets") return Number(cfg("markets.count", 0)) > 0;
+      if (k === "cameras") return Number(cfg("cameras.count", 0)) > 0;
       return true;
     };
     return ["home", ...PAGE_KEYS.filter((k) => k !== "home" && wanted.includes(k) && ok(k))];
@@ -1320,6 +1531,7 @@
     if (key === "weather") wxStart();
     if (prev === "markets" && key !== "markets") mkStop();
     if (key === "markets") mkStart();
+    if (prev === "cameras" || key === "cameras") camApply();
   }
   function showPage(index) {
     const key = pages.list[(index + pages.list.length) % pages.list.length];
@@ -1610,7 +1822,7 @@
   // The corner row is collapsed into one menu button. Click/tap it to open the row and click again to close it;
   // it also closes on Escape or when a full-screen panel opens, and the whole bar is hidden while one is open.
   function updateOverlayClass() {
-    const open = ["chron-full", "globe-full", "music-full", "scores-full", "takeover"].some((id) => { const el = $(id); return el && !el.classList.contains("hidden"); });
+    const open = ["chron-full", "globe-full", "music-full", "scores-full", "takeover", "cam-full"].some((id) => { const el = $(id); return el && !el.classList.contains("hidden"); });
     document.body.classList.toggle("overlay-open", open);
     if (open) $("corner-buttons").classList.remove("open");
     if (!open && pages.list && pages.list.length > 1) schedulePage();  // a fresh full turn once the panel closes
@@ -1642,7 +1854,7 @@
       else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && pages.current === "markets" && !document.body.classList.contains("overlay-open")) { e.preventDefault(); mkShow(mk.index + (e.key === "ArrowDown" ? 1 : -1)); mkSchedule(); }
       if ((e.key === "p" || e.key === "P") && pages.list.length > 1) { pages.paused = !pages.paused; schedulePage(); notice(pages.paused ? "Page cycling paused (P to resume)" : "Page cycling resumed", 4000); }
       if (e.key === " " && music.open) { e.preventDefault(); musicAction("toggle"); }
-      if (e.key === "Escape") { $("corner-buttons").classList.remove("open"); if (scores.open) scoresToggle(); if (music.open) musicToggle(); if (chron.full) chronToggleFull(); if (globe.open) globeToggle(); if (takeover.shown) dismissTakeover(true); }
+      if (e.key === "Escape") { $("corner-buttons").classList.remove("open"); if (scores.open) scoresToggle(); if (music.open) musicToggle(); if (chron.full) chronToggleFull(); if (globe.open) globeToggle(); if (takeover.shown) dismissTakeover(true); if (cams.popup) camPopupClose(); }
     });
     $("desktop-btn").addEventListener("click", switchToDesktop);
     $("takeover-dismiss").addEventListener("click", () => dismissTakeover(true));
@@ -1698,6 +1910,7 @@
     startWidget("calendar", every("calendar", 300), renderCalendar);
     startWidget("news", every("news", 600), renderNews);
     if ((cfg("pages.list", []) || []).includes("markets") && Number(cfg("markets.count", 0)) > 0) startWidget("markets", 120, renderMarkets);
+    if (Number(cfg("cameras.count", 0)) > 0) startCameras();
     startWidget("photos", every("photos", 300), renderPhotos);
     startWidget("messages", 30, renderMessages, () => {});
     if (cfg("panels.todo", true) !== false) {

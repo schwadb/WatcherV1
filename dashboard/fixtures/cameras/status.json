@@ -1,0 +1,11 @@
+[
+ {"name": "kitchen", "online": true, "address": "192.168.1.60", "udp": false, "asleep": false, "sleeps": false, "battery": null,
+  "streams": [{"kind": "mainStream", "path": "/kitchen/mainStream", "ready": true, "codec": "H264", "width": 2560, "height": 1440},
+              {"kind": "subStream", "path": "/kitchen/subStream", "ready": true, "codec": "H264", "width": 640, "height": 360}]},
+ {"name": "front-yard", "online": false, "address": null, "udp": true, "asleep": true, "sleeps": true, "battery": {"percent": 82, "charging": false},
+  "streams": [{"kind": "mainStream", "path": "/front-yard/mainStream", "ready": false, "codec": null, "width": 0, "height": 0},
+              {"kind": "subStream", "path": "/front-yard/subStream", "ready": false, "codec": null, "width": 0, "height": 0}]},
+ {"name": "back-yard", "online": false, "address": null, "udp": true, "asleep": true, "sleeps": true, "battery": {"percent": 47, "charging": true},
+  "streams": [{"kind": "mainStream", "path": "/back-yard/mainStream", "ready": false, "codec": null, "width": 0, "height": 0},
+              {"kind": "subStream", "path": "/back-yard/subStream", "ready": false, "codec": null, "width": 0, "height": 0}]}
+]

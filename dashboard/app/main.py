@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import globe, manage, mock, tunnel
+from . import cameras, globe, manage, mock, tunnel
 from .pages import page_response
 from .cache import SourceCache, refresh_once, run_poller
 from .config import Settings, load_settings
@@ -199,6 +199,22 @@ async def globe_installed(app: FastAPI, code: int) -> None:
         installer.lines.append("[globe] the Globe button is now on the TV's menu")
 
 
+async def cameras_installed(app: FastAPI, code: int) -> None:
+    """After the camera bridge is built: write its config and start it when cameras are set up."""
+    installer = app.state.camera_install
+    if code != 0:
+        installer.lines.append("[cameras] the build did not finish; see the lines above")
+        return
+    settings = app.state.settings
+    if settings.mock:
+        installer.lines.append("[cameras] (mock) the bridge would be started now")
+        return
+    try:
+        installer.lines.append("[cameras] " + await asyncio.to_thread(cameras.apply, settings))
+    except RuntimeError as exc:
+        installer.lines.append(f"[cameras] could not start it: {exc}")
+
+
 async def tunnel_installed(app: FastAPI, code: int) -> None:
     """After cloudflared is in place: start the tunnel as a user service when a token is known."""
     installer = app.state.tunnel_install
@@ -234,13 +250,18 @@ async def lifespan(app: FastAPI):
     app.state.globe_install.on_done = partial(globe_installed, app)
     app.state.tunnel_install = globe.Installer(settings.mock, ["bash", str(tunnel.SCRIPT), "install"], ("[tunnel] downloading cloudflared (mock)", "[tunnel] installed cloudflared (mock)"))
     app.state.tunnel_install.on_done = partial(tunnel_installed, app)
+    app.state.camera_install = globe.Installer(settings.mock, ["bash", str(cameras.SCRIPT), "install"], ("[cameras] downloading the .NET 10 build tools (mock)", "[cameras] building the bridge (mock)", "[cameras] installed Neolink.NET (mock)"))
+    app.state.camera_install.on_done = partial(cameras_installed, app)
+    app.state.camera_monitor = cameras.Monitor(app.state, app.state.client, FIXTURES / "cameras")
+    camera_task = asyncio.create_task(app.state.camera_monitor.run(), name="camera-monitor")
     await start_sources(app, settings)
     scheduler = asyncio.create_task(display_scheduler(app), name="display-scheduler")
     try:
         yield
     finally:
         scheduler.cancel()
-        await asyncio.gather(scheduler, return_exceptions=True)
+        camera_task.cancel()
+        await asyncio.gather(scheduler, camera_task, return_exceptions=True)
         await stop_sources(app)
         await app.state.client.aclose()
 
@@ -248,6 +269,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Watcher Dashboard", lifespan=lifespan)
 app.state.started = STARTED
 app.include_router(manage.router)  # literal routes first; the /api/{name} catch-all below comes last
+app.include_router(cameras.router)
 app.add_middleware(
     globe.GlobeProxy, client_getter=lambda: app.state.client,
     port_getter=lambda: int((app.state.settings.cfg.get("globe") or {}).get("port") or globe.DEFAULT_PORT),

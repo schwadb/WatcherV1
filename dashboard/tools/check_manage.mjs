@@ -1,6 +1,7 @@
 // End-to-end checks for the settings page against a running server (mock mode recommended).
 // Usage: DASHBOARD_PIN=1234 node tools/check_manage.mjs http://127.0.0.1:8081 /path/to/sample.jpg /path/to/sample.heic /path/to/junk.jpg
 import { createRequire } from "node:module";
+import { readFileSync as readFileSyncTop } from "node:fs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 
 const [base = "http://127.0.0.1:8081", jpg, heic, junk] = process.argv.slice(2);
@@ -184,9 +185,9 @@ const nightOn = await api("/api/settings", { method: "PUT", json: { config: { di
 check("night-mode window saved", nightOn.status === 200 && (await api("/api/config")).data.display.night_mode === true, JSON.stringify(nightOn.data));
 const badPages = await api("/api/settings", { method: "PUT", json: { config: { pages: { seconds: 5 } } } });
 check("pages: too-short page time rejected", badPages.status === 422 && /pages.seconds/.test((badPages.data.errors || []).join(" ")), JSON.stringify(badPages.data));
-const okPages = await api("/api/settings", { method: "PUT", json: { config: { pages: { cycle: true, seconds: 15, list: ["news", "bogus", "weather", "home", "photos", "family", "sports", "markets"] }, news: { video: "abc", page_images: true } } } });
+const okPages = await api("/api/settings", { method: "PUT", json: { config: { pages: { cycle: true, seconds: 15, list: ["news", "bogus", "weather", "home", "photos", "family", "sports", "markets", "cameras"] }, news: { video: "abc", page_images: true } } } });
 const pagesCfg = (await api("/api/config")).data.pages;
-check("pages: unknown names dropped, home first, pages in their fixed order", okPages.status === 200 && pagesCfg.list.join() === "home,weather,photos,family,sports,news,markets" && pagesCfg.seconds === 15, JSON.stringify(pagesCfg));
+check("pages: unknown names dropped, home first, pages in their fixed order", okPages.status === 200 && pagesCfg.list.join() === "home,weather,photos,family,sports,news,markets,cameras" && pagesCfg.seconds === 15, JSON.stringify(pagesCfg));
 // ---- markets page: snapshot, validation, search, update now ----
 const mkEnv = (await api("/api/markets")).data;
 const mkCorn = ((mkEnv.data || {}).items || []).find((i) => i.symbol === "ZC=F") || {};
@@ -202,6 +203,27 @@ const mkFound = (await api("/api/markets/search?q=corn")).data;
 check("markets: search finds the corn future", (mkFound.results || []).some((r) => r.symbol === "ZC=F" && r.type === "Commodity"), JSON.stringify(mkFound));
 const mkNow = await api("/api/markets/update", { method: "POST" });
 check("markets: Update now takes a fresh snapshot", mkNow.status === 200 && mkNow.data.ok && mkNow.data.data.items.length === 11, JSON.stringify({ s: mkNow.status, e: mkNow.data.error }));
+// ---- cameras: setup validation, passwords never come back, status and stills stay at home ----
+const camBad = await api("/api/cameras/setup", { method: "PUT", json: { list: [{ name: "Front yard", kind: "battery", password: "secret12" }, { name: "Kitchen", kind: "wired", address: "192.168.1.60", password: "abc" }], popup_seconds: 5 } });
+const camErrs = (camBad.data.errors || []).join(" | ");
+check("cameras: a battery camera without UID, a short password and a bad pop-up time are refused", camBad.status === 422 && /UID/.test(camErrs) && /6 to 31/.test(camErrs) && /popup_seconds/.test(camErrs), camErrs);
+const camOk = await api("/api/cameras/setup", { method: "PUT", json: { list: [
+  { name: "Kitchen", kind: "wired", address: "192.168.1.60", username: "admin", password: "kitchen123", popup: false },
+  { name: "Front yard", kind: "battery", uid: "95270000ABCDEFGH", username: "admin", password: "frontyard1", popup: true },
+  { name: "Back yard", kind: "battery", uid: "95270000ZYXWVUTS", username: "admin", password: "backyard12", popup: true }], popup_seconds: 20 } });
+check("cameras: three cameras saved", camOk.status === 200 && camOk.data.ok && camOk.data.count === 3, JSON.stringify(camOk.data));
+const camSetup = (await api("/api/cameras/setup")).data;
+check("cameras: the setup lists them with 'password saved' and never sends a password back", camSetup.cameras.length === 3 && camSetup.cameras.every((c) => c.password_set) && !JSON.stringify(camSetup).includes("kitchen123") && camSetup.popup_seconds === 20 && camSetup.cameras[1].uid === "95270000ABCDEFGH", JSON.stringify(camSetup.cameras));
+const camKeep = await api("/api/cameras/setup", { method: "PUT", json: { list: camSetup.cameras.map((c) => ({ ...c, password: "" })), popup_seconds: 20 } });
+check("cameras: saving again with blank passwords keeps the saved ones", camKeep.status === 200 && camKeep.data.ok, JSON.stringify(camKeep.data));
+await new Promise((r) => setTimeout(r, 2500));
+const camStatus = (await api("/api/cameras/status")).data;
+const yard = camStatus.cameras.find((c) => c.slug === "front-yard") || {};
+check("cameras: status for the TV (wired online, battery asleep with its charge)", camStatus.cameras.length === 3 && camStatus.ws_port === 8655 && camStatus.cameras[0].online && camStatus.cameras[0].kind === "wired" && yard.asleep && yard.battery && yard.battery.percent === 82, JSON.stringify(camStatus));
+const camRemote = await fetch(base + "/api/cameras/status", { headers: { "cf-connecting-ip": "203.0.113.9" } });
+const stillRemote = await fetch(base + "/api/cameras/kitchen/still.jpg", { headers: { "cf-connecting-ip": "203.0.113.9" } });
+const stillHome = await fetch(base + "/api/cameras/kitchen/still.jpg");
+check("cameras: status and pictures are refused through remote access, shown at home", camRemote.status === 403 && stillRemote.status === 403 && stillHome.status === 200 && (stillHome.headers.get("content-type") || "").startsWith("image/jpeg"), `${camRemote.status} ${stillRemote.status} ${stillHome.status}`);
 const badVideo = await api("/api/settings", { method: "PUT", json: { config: { news: { video: "qvc" } } } });
 check("pages: unknown news channel falls back to off", badVideo.status === 200 && (await api("/api/config")).data.news_page.video === "off", JSON.stringify(badVideo.data));
 await api("/api/settings", { method: "PUT", json: { config: { news: { video: "abc" } } } });
@@ -304,6 +326,16 @@ await tv.route("https://www.youtube.com/iframe_api", (route) => route.fulfill({ 
     setTimeout(() => { opts.events.onReady({ target: this }); if (opts.videoId === "M7lc1UVf-VE") opts.events.onError({ data: 150 }); else opts.events.onStateChange({ data: 1 }); }, 200);
   } };
   if (window.onYouTubeIframeAPIReady) window.onYouTubeIframeAPIReady();` }));
+// A stand-in for the camera bridge's live feed: replays a few seconds recorded from the real bridge.
+const camFeed = JSON.parse(readFileSyncTop(new URL("../fixtures/cameras/stream.json", import.meta.url)));
+const camSockets = new Set();
+await tv.routeWebSocket(/127\.0\.0\.1:8655\/api\/stream/, (ws) => {
+  const url = ws.url();
+  camSockets.add(url);
+  ws.onClose(() => camSockets.delete(url));
+  ws.send(JSON.stringify(camFeed.meta));
+  camFeed.chunks.forEach((c, i) => setTimeout(() => { try { ws.send(Buffer.from(c, "base64")); } catch (e) { /* closed */ } }, 50 + i * 120));
+});
 await tv.goto(base + "/", { waitUntil: "load" });
 await tv.waitForTimeout(2500); await tv.keyboard.press("Escape");
 check("Globe button is on the TV menu", await tv.$eval("#globe-btn", (el) => !el.classList.contains("hidden")));
@@ -356,7 +388,7 @@ check("sports tile: no countdown while live, kickoff countdown for the next game
 const pageState = () => tv.evaluate(() => ({ cls: [...document.body.classList].filter((c) => c === "pg" || c.startsWith("page-")).join(" "), dots: document.querySelectorAll("#page-dots i").length, on: [...document.querySelectorAll("#page-dots i")].findIndex((d) => d.classList.contains("on")) }));
 const flip = async () => { await tv.keyboard.press("ArrowRight"); await tv.waitForTimeout(900); };
 const home0 = await pageState();
-check("pages: seven dots, home first", home0.dots === 7 && home0.on === 0 && home0.cls === "page-home", JSON.stringify(home0));
+check("pages: eight dots, home first", home0.dots === 8 && home0.on === 0 && home0.cls === "page-home", JSON.stringify(home0));
 await flip();
 const wxSlide = () => tv.evaluate(() => ({ active: (document.querySelector("#wx-slides .wx-slide.active") || {}).dataset?.s || "", tab: (document.querySelector("#wx-tabs i.on") || {}).dataset?.s || "" }));
 const wxPage = await tv.evaluate(() => ({ cls: document.body.className, radar: getComputedStyle(document.querySelector(".radar")).display, parts: document.querySelectorAll("#weather-parts .wx-part").length, partName: (document.querySelector("#weather-parts .wx-part .n") || {}).textContent || "", tabs: [...document.querySelectorAll("#wx-tabs i")].map((t) => t.textContent).join(","), today: getComputedStyle(document.querySelector(".wx-today")).visibility, days: getComputedStyle(document.querySelector(".wx-days")).visibility, more: getComputedStyle(document.querySelector(".wx-more")).visibility }));
@@ -404,10 +436,27 @@ await tv.keyboard.press("ArrowDown"); await tv.waitForTimeout(1500);
 const mk2 = await tv.evaluate(() => { const panel = document.querySelector(".mk-screens").getBoundingClientRect(); const apple = document.querySelector('.mk-screen.active .mk-card[data-symbol="AAPL"]'); return { cards: document.querySelectorAll(".mk-screen.active .mk-card").length, news: apple ? (apple.querySelector(".mk-news") || {}).textContent || "" : "", newsFits: apple && apple.querySelector(".mk-news") ? apple.querySelector(".mk-news").getBoundingClientRect().bottom <= apple.getBoundingClientRect().bottom + 1 : false, ext: apple ? (apple.querySelector(".mk-ext") || {}).textContent || "" : "", stats: apple ? [...apple.querySelectorAll(".mk-stats .l")].map((x) => x.textContent).join("|") : "" }; });
 check("markets page: the stock card has after-hours price, market cap, P/E, earnings, analysts and a headline that fits", mk2.cards === 5 && /After hours/.test(mk2.ext) && /Market cap/.test(mk2.stats) && /P\/E/.test(mk2.stats) && /Earnings/.test(mk2.stats) && /Analysts/.test(mk2.stats) && mk2.news.length > 20 && mk2.newsFits, JSON.stringify(mk2));
 await flip();
+// ---- cameras page: the wired camera plays live (recorded bridge feed), battery cameras sleep ----
+await tv.waitForFunction(() => { const t = document.querySelector('.cam-tile[data-slug="kitchen"]'); return t && t.classList.contains("is-live"); }, null, { timeout: 10000 }).catch(() => {});
+const cam0 = await tv.evaluate(() => { const tile = (s) => document.querySelector(`.cam-tile[data-slug="${s}"]`); const k = tile("kitchen"), f = tile("front-yard"); return { cls: document.body.className, tiles: document.querySelectorAll(".cam-tile").length, kLive: k && k.classList.contains("is-live"), kState: k && k.querySelector(".cam-state").textContent, kW: k && k.querySelector("video").videoWidth, fAsleep: f && f.classList.contains("asleep"), fState: f && f.querySelector(".cam-state").textContent, fBatt: f && f.querySelector(".cam-batt").textContent, fImg: f && f.querySelector(".cam-still").naturalWidth, sockets: window.__camSockets || 0 }; });
+check("cameras page: the plugged-in camera plays live; the battery cameras show their last picture, asleep, with their charge", /page-cameras/.test(cam0.cls) && cam0.tiles === 3 && cam0.kLive && /LIVE/.test(cam0.kState) && cam0.kW === 2560 && cam0.fAsleep && /^Asleep/.test(cam0.fState) && /82%/.test(cam0.fBatt) && cam0.fImg > 0 && camSockets.size === 1 && [...camSockets][0].includes("/kitchen/subStream"), JSON.stringify({ ...cam0, sockets: [...camSockets] }));
+await api("/api/cameras/mock-wake?name=front-yard&awake=true", { method: "POST" });
+await tv.waitForFunction(() => !document.getElementById("cam-full").classList.contains("hidden") && document.getElementById("cam-full").classList.contains("is-live"), null, { timeout: 8000 }).catch(() => {});
+const pop = await tv.evaluate(() => ({ shown: !document.getElementById("cam-full").classList.contains("hidden"), live: document.getElementById("cam-full").classList.contains("is-live"), name: document.getElementById("cam-full-name").textContent, why: document.getElementById("cam-full-why").textContent, left: document.getElementById("cam-full-left").textContent, overlay: document.body.classList.contains("overlay-open") }));
+check("cameras: a battery camera that wakes up pops up full-screen, live, with a countdown", pop.shown && pop.live && pop.name === "Front yard" && pop.why === "motion" && /^\d+s$/.test(pop.left) && pop.overlay && [...camSockets].some((u) => u.includes("/front-yard/mainStream")), JSON.stringify({ ...pop, sockets: [...camSockets] }));
+await tv.keyboard.press("Escape"); await tv.waitForTimeout(1500);
+const afterPop = await tv.evaluate(() => ({ hidden: document.getElementById("cam-full").classList.contains("hidden"), overlay: document.body.classList.contains("overlay-open"), yardLive: document.querySelector('.cam-tile[data-slug="front-yard"]').dataset.live }));
+check("cameras: Escape closes the pop-up; the awake camera keeps playing in its tile for the rest of its time", afterPop.hidden && !afterPop.overlay && ["live", "starting"].includes(afterPop.yardLive), JSON.stringify(afterPop));
+await api("/api/cameras/mock-wake?name=front-yard&awake=false", { method: "POST" });
+await tv.waitForFunction(() => document.querySelector('.cam-tile[data-slug="front-yard"]').classList.contains("asleep"), null, { timeout: 6000 }).catch(() => {});
+const slept = await tv.evaluate(() => ({ asleep: document.querySelector('.cam-tile[data-slug="front-yard"]').classList.contains("asleep"), live: document.querySelector('.cam-tile[data-slug="front-yard"]').dataset.live }));
+check("cameras: when it falls asleep again its video stops (the battery is left alone)", slept.asleep && slept.live === "stopped", JSON.stringify(slept));
+await flip();
 const back = await pageState();
-check("pages: ArrowRight after the last page returns home with the normal layout", back.cls === "page-home" && back.on === 0, JSON.stringify(back));
+const camStopped = await tv.evaluate(() => [...document.querySelectorAll(".cam-tile")].every((t) => !t.classList.contains("is-live")));
+check("pages: ArrowRight after the last page returns home with the normal layout; leaving Cameras stops all video", back.cls === "page-home" && back.on === 0 && camStopped, JSON.stringify({ ...back, camStopped }));
 await tv.keyboard.press("ArrowLeft"); await tv.waitForTimeout(900);
-check("pages: ArrowLeft from home wraps to the last page", /page-markets/.test(await tv.evaluate(() => document.body.className)));
+check("pages: ArrowLeft from home wraps to the last page", /page-cameras/.test(await tv.evaluate(() => document.body.className)));
 await tv.keyboard.press("ArrowRight"); await tv.waitForTimeout(900);
 check("no TV page errors", tvErrors.length === 0, tvErrors.join(" | "));
 await browser.close();
@@ -415,7 +464,8 @@ stub.close();
 await new Promise((r) => setTimeout(r, 300));
 const down = await rawGet("/", globeHeaders);
 check("globe.localhost explains when the app is not running", down.status === 502 && down.body.includes("isn't running"), `${down.status}`);
-await api("/api/settings", { method: "PUT", json: { config: { globe: { enabled: false, port: 4173 }, clock: { style: "led" }, display: { night_mode: true, night_from: "22:00", night_to: "06:00" }, pages: { cycle: true, seconds: 60, list: ["home", "weather", "photos", "family", "sports", "news", "markets"] } } } });
+await api("/api/settings", { method: "PUT", json: { config: { globe: { enabled: false, port: 4173 }, clock: { style: "led" }, display: { night_mode: true, night_from: "22:00", night_to: "06:00" }, pages: { cycle: true, seconds: 60, list: ["home", "weather", "photos", "family", "sports", "news", "markets", "cameras"] } } } });
+await api("/api/cameras/setup", { method: "PUT", json: { list: [], popup_seconds: 30 } });
 const pkgGone = await api("/api/packages/1Z999AA10123456784", { method: "DELETE" });
 check("package removed", pkgGone.status === 200 && !(await api("/api/packages")).data.data.items.some((p) => p.number === "1Z999AA10123456784"));
 const gone = await api(`/api/messages/${posted.data.id}`, { method: "DELETE" });

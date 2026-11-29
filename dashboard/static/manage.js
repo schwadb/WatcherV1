@@ -262,6 +262,7 @@
     loadChron();
     setField(forms.globe, "globe.enabled", c.globe.enabled); setField(forms.globe, "globe.port", c.globe.port);
     loadGlobe();
+    loadCameras();
     setField(w, "radar.zoom", c.radar.zoom); setField(w, "radar.provider", c.radar.provider);
     $("calendar-list").replaceChildren(...c.calendars.map((x) => row("cal", x)));
     setField(forms.calendars, "calendar.days_ahead", c.calendar.days_ahead);
@@ -644,6 +645,81 @@
     } catch (err) { toast(err.message, true); }
     btn.disabled = false;
   });
+
+  // ---------- cameras: install the bridge, list the cameras ------------------------------------------
+  let camSetup = null, camPoll = null;
+  function camRow(c = {}) {
+    const div = document.createElement("div");
+    div.className = "item cam";
+    div.innerHTML = `
+      <input class="name" placeholder="Name (Front yard)" maxlength="30" value="${esc(c.name || "")}">
+      <select class="kind"><option value="battery">Battery (Argus)</option><option value="wired">Plugged in (E1)</option></select>
+      <button type="button" class="del" title="Remove">✕</button>
+      <input class="uid" placeholder="UID (Device info), e.g. 95270000ABCDEFGH" value="${esc(c.uid || "")}" autocapitalize="characters">
+      <input class="address" placeholder="IP address, e.g. 192.168.1.60" value="${esc(c.address || "")}" inputmode="decimal">
+      <input class="username" placeholder="Username" value="${esc(c.username || "admin")}" autocapitalize="off">
+      <input class="password" type="password" placeholder="${c.password_set ? "Password saved (type to change)" : "Camera password"}" autocomplete="new-password">
+      <label class="check"><input class="popup" type="checkbox"${c.popup !== false && (c.kind || "battery") === "battery" || c.popup ? " checked" : ""}> Pop up full-screen when it wakes up</label>`;
+    const kind = div.querySelector(".kind");
+    kind.value = c.kind || "battery";
+    const sync = () => { const b = kind.value === "battery"; div.classList.toggle("battery", b); div.classList.toggle("wired", !b); };
+    kind.addEventListener("change", sync); sync();
+    div.querySelector(".del").addEventListener("click", () => div.remove());
+    return div;
+  }
+  async function loadCameras() {
+    const line = $("cam-status"), log = $("cam-log");
+    try {
+      camSetup = await api("/api/cameras/setup");
+      const inst = camSetup.install || {};
+      const n = camSetup.cameras.length;
+      let txt;
+      if (inst.running) txt = "Building the camera bridge…";
+      else if (!camSetup.installed) txt = "The camera bridge isn't installed yet.";
+      else txt = `Camera bridge ${camSetup.version || ""} installed. ` + (!n ? "Add your cameras below." : camSetup.bridge_ok ? `Running with ${n} camera${n === 1 ? "" : "s"}.` : "It isn't answering yet (it restarts in a few seconds after a save).");
+      line.textContent = txt;
+      line.classList.toggle("bad", !inst.running && (!camSetup.installed || (n && !camSetup.bridge_ok)));
+      $("cam-install").textContent = camSetup.installed ? "Rebuild the camera bridge" : "Install the camera bridge";
+      $("cam-install").disabled = !!inst.running;
+      const show = inst.running || (inst.log && inst.log.length && inst.finished && Date.now() / 1000 - inst.finished < 900);
+      log.classList.toggle("hidden", !show);
+      if (show) { log.textContent = inst.log.join("\n"); log.scrollTop = log.scrollHeight; }
+      if (!$("cam-list").dataset.loaded) {
+        $("cam-list").replaceChildren(...camSetup.cameras.map(camRow));
+        $("cam-popup-secs").value = camSetup.popup_seconds || 30;
+        $("cam-list").dataset.loaded = "1";
+      }
+      clearTimeout(camPoll);
+      if (inst.running) camPoll = setTimeout(loadCameras, 3000);
+    } catch (err) { line.textContent = err.message; }
+  }
+  $("cam-add").addEventListener("click", () => {
+    if ($("cam-list").children.length >= 8) { toast("Up to 8 cameras.", true); return; }
+    const r = camRow({ kind: "battery", username: "admin" });
+    $("cam-list").appendChild(r);
+    setTimeout(() => { r.scrollIntoView({ block: "center", behavior: "smooth" }); r.querySelector(".name").focus(); }, 50);
+  });
+  $("cam-save").addEventListener("click", async () => {
+    const btn = $("cam-save"); btn.disabled = true;
+    const list = [...$("cam-list").children].map((r) => ({
+      name: r.querySelector(".name").value.trim(), kind: r.querySelector(".kind").value,
+      uid: r.querySelector(".uid").value.trim(), address: r.querySelector(".address").value.trim(),
+      username: r.querySelector(".username").value.trim(), password: r.querySelector(".password").value, popup: r.querySelector(".popup").checked,
+    }));
+    try {
+      const d = await api("/api/cameras/setup", { method: "PUT", json: { list, popup_seconds: Number($("cam-popup-secs").value) || 30 } });
+      toast(d.message);
+      $("cam-list").dataset.loaded = "";
+      setTimeout(loadCameras, 1500);
+    } catch (err) { toast(err.message, true); }
+    btn.disabled = false;
+  });
+  $("cam-install").addEventListener("click", async () => {
+    const btn = $("cam-install"); btn.disabled = true;
+    try { const d = await api("/api/cameras/install", { method: "POST", json: {} }); toast(d.message); setTimeout(loadCameras, 1000); }
+    catch (err) { toast(err.message, true); btn.disabled = false; }
+  });
+  $("cam-recheck").addEventListener("click", loadCameras);
 
   // ---------- music --------------------------------------------------------------------------
   let musicState = { playing: false, volume: 50, tab: "playlists", lib: null };

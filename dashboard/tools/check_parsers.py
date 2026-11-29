@@ -262,6 +262,27 @@ _older = _mk._reusable(_cache, _mk.symbols(_mks), _mks)
 _mk.last_slot = _real_last
 check("markets: a restart reuses a current snapshot, but not after the list changes or a new update time passes", _reuse and not _changed and not _older)
 
+# ---- cameras ----------------------------------------------------------------------------------
+from app import cameras as _cam
+_cs = {"front-yard": "oldpass1"}
+_sec, _pw, _errs = _cam.validate({"list": [
+    {"name": "Front yard", "kind": "battery", "uid": "95270000abcdefgh", "password": ""},
+    {"name": "Kitchen", "kind": "wired", "address": "192.168.1.60", "password": "kitchen12", "popup": True},
+], "popup_seconds": 45}, _cs)
+check("cameras: valid list keeps a saved password, upper-cases the UID, battery pops up by default", not _errs and _pw == {"front-yard": "oldpass1", "kitchen": "kitchen12"} and _sec["list"][0]["uid"] == "95270000ABCDEFGH" and _sec["list"][0]["popup"] and _sec["list"][1]["popup"] and _sec["popup_seconds"] == 45)
+_, _, _errs2 = _cam.validate({"list": [{"name": "A", "kind": "battery", "password": "x"}, {"name": "a", "kind": "wired", "address": "10.0.0.5", "password": "goodpass"}, {"name": "B", "kind": "wired", "uid": "95270000ABCDEFGH", "password": "goodpass"}]}, {})
+check("cameras: errors for a missing UID, a short password, a duplicate name and a wired camera without an IP", any("UID" in e for e in _errs2) and any("6 to 31" in e for e in _errs2) and any("share a name" in e for e in _errs2) and any("IP address" in e for e in _errs2))
+_cst = load_settings(); _cst.cfg["cameras"] = {"list": _sec["list"]}
+_bc = _cam.bridge_config(_cst, _pw)
+check("cameras: bridge config binds to this computer only, battery cameras by UID over UDP, wired by address", _bc["bind"] == "127.0.0.1" and _bc["webui"] is False and _bc["web_port"] == 8655 and _bc["cameras"][0] == {"name": "front-yard", "username": "admin", "password": "oldpass1", "uid": "95270000ABCDEFGH", "udp": True, "wake_capture": True} and _bc["cameras"][1]["address"] == "192.168.1.60" and "udp" not in _bc["cameras"][1])
+_raw = json.loads((FX / "cameras" / "status.json").read_text())
+_s1 = _cam.summarize(_raw, {}, now=1000.0)
+_raw[1]["asleep"], _raw[1]["online"] = False, True
+_s2 = _cam.summarize(_raw, _s1, now=1010.0)
+_s3 = _cam.summarize(_raw, _s2, now=1012.0)
+check("cameras: a sleeping battery camera that comes online is a wake-up (not on the first look, not twice)", _s1["front-yard"]["woke_at"] is None and _s2["front-yard"]["woke_at"] == 1010.0 and _s3["front-yard"]["woke_at"] == 1010.0 and _s2["kitchen"]["woke_at"] is None and _s1["front-yard"]["battery"]["percent"] == 82)
+check("cameras: names become safe stream names", _cam.slug("Front Yard!") == "front-yard" and _cam.slug("   ") == "camera")
+
 # ---- spotify + screen schedule ----------------------------------------------------------------
 raw_np = {"is_playing": True, "progress_ms": 30000, "currently_playing_type": "track", "item": {"name": "Song", "duration_ms": 120000, "artists": [{"name": "A"}, {"name": "B"}], "album": {"name": "Album", "images": [{"url": "big"}, {"url": "mid"}, {"url": "small"}]}}}
 npd = spotify.parse_now_playing(raw_np)

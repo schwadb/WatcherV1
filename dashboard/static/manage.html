@@ -205,6 +205,24 @@
       <p class="muted">Install needs a few minutes and about 500 MB the first time; it also fetches Node.js 24 for the globe if this computer has no Node 24/26 (nothing system-wide changes). It works without any API keys. Optional keys (Cesium ion, Google Maps…) are added inside the app itself: open http://localhost:4173 on the dashboard computer, the app's Provider Settings page only opens there.</p>
     </form>
 
+    <div class="card" id="cameras-card">
+      <h2>Cameras</h2>
+      <p class="muted">Reolink cameras on the TV: a Cameras page in the rotation, and when a battery camera wakes up (its motion sensor fired) it pops up full-screen. Cameras that only work in the Reolink app (Argus, E1) are reached through Neolink.NET, a free open-source bridge built on the dashboard computer. Video stays in your home: the cameras can't be seen through remote access.</p>
+      <p class="status" id="cam-status">Checking…</p>
+      <div class="row">
+        <button type="button" id="cam-install">Install the camera bridge</button>
+        <button type="button" class="ghost" id="cam-recheck">Check again</button>
+      </div>
+      <pre class="log hidden" id="cam-log"></pre>
+      <p class="muted">Installing takes 5 to 10 minutes and needs about 1 GB free while it builds (the finished bridge is about 110 MB). Nothing system-wide changes.</p>
+      <h3>Your cameras</h3>
+      <p class="muted"><b>Battery cameras (Argus)</b> are found by their <b>UID</b>: Reolink app → the camera → ⚙ → Device info. <b>Plugged-in cameras (E1)</b> need their <b>IP address</b>: same screen, Network or Wi-Fi info. The username is usually <i>admin</i>; the password is the camera's own (the one the Reolink app asks for). Passwords are kept only on the dashboard computer.</p>
+      <div class="list" id="cam-list"></div>
+      <div class="row"><button type="button" class="ghost" id="cam-add">+ Add a camera</button></div>
+      <label>Pop-up length (seconds) <input id="cam-popup-secs" type="number" min="10" max="120"></label>
+      <div class="row end"><button type="button" id="cam-save">Save cameras</button></div>
+    </div>
+
     <form class="card" data-section="calendars">
       <h2>Calendars</h2>
       <p class="muted">Paste each calendar's ICS link. Outlook: Settings → Calendar → Shared calendars → Publish. Google: calendar settings → "Secret address in iCal format".</p>
@@ -272,6 +290,7 @@
         <label class="check"><input type="checkbox" value="sports"> Sports: today's scoreboard</label>
         <label class="check"><input type="checkbox" value="news"> News: headline cards with pictures and live video</label>
         <label class="check"><input type="checkbox" value="markets"> Markets: your stocks, commodities and crypto (stays until every symbol has been shown)</label>
+        <label class="check"><input type="checkbox" value="cameras"> Cameras: your Reolink cameras (Settings → Cameras)</label>
       </div>
       <p class="muted">On the TV a keyboard's ← → flips pages, P pauses the cycling, and a swipe on a touch screen flips too.</p>
       <div class="row end"><button type="submit">Save</button></div>

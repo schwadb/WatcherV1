@@ -117,6 +117,10 @@
     <span class="badge" id="badge-radar"></span>
   </section>
 
+  <section class="panel camerapage" data-page="cameras">
+    <div class="cam-top"><h2>Cameras</h2><span class="cam-note" id="cam-note"></span></div>
+    <div class="cam-grid" id="cam-grid"></div>
+  </section>
   <section class="panel marketspage" data-page="markets">
     <div class="mk-top"><h2>Markets</h2><span class="mk-when" id="mk-when"></span><span class="badge" id="badge-markets"></span><span class="mk-where" id="mk-where"></span></div>
     <div class="mk-screens" id="mk-screens"><div class="muted hint">Loading…</div></div>
@@ -149,6 +153,11 @@
     <button type="button" class="takeover-dismiss" id="takeover-dismiss">Dismiss</button>
   </div>
   <div class="takeover-map"><div id="takeover-map"></div><div class="radar-time" id="takeover-time"></div></div>
+</div>
+<div id="cam-full" class="cam-full hidden" role="dialog" aria-label="Camera">
+  <video id="cam-full-video" muted playsinline></video>
+  <img id="cam-full-still" alt="">
+  <div class="cam-full-bar"><span class="cam-dot"></span><b id="cam-full-name"></b><span id="cam-full-why"></span><span class="cam-full-left" id="cam-full-left"></span></div>
 </div>
 <div id="scores-full" class="scores-full hidden" role="dialog" aria-label="Scores">
   <div class="scores-top">

@@ -531,7 +531,7 @@ body.show-cursor .corner-buttons .corner-row .corner, body.show-cursor .corner-b
    Pages (Settings → Pages): the board cycles through layouts of the same panels. "home" is the
    grid above; every other page turns the clock into a bar across the top and keeps the ticker.
    ============================================================================================= */
-.scorespage, .newspage, .marketspage { display: none; }
+.scorespage, .newspage, .marketspage, .camerapage { display: none; }
 body.pg .board { grid-template-rows: 7.6rem 1fr 4.5rem; }
 body.pg.no-news .board { grid-template-rows: 7.6rem 1fr; }
 body.pg .panel { display: none; }
@@ -655,7 +655,7 @@ body.page-photos .photo-caption { font-size: 1.4rem; }
 body.pg:not(.page-photos) .photo { display: block; grid-column: 1 / 13; grid-row: 2; align-self: start; height: 0; padding: 0; border: 0; background: none; overflow: visible; z-index: 7; }
 body.pg:not(.page-photos) .photo > :not(#alert-banner) { display: none; }
 body.pg:not(.page-photos) .photo .alert { border-radius: 1rem 1rem 0 0; }
-body.pg.has-alert:not(.page-photos) :is(.weather, .calendar, .todo, .scorespage, .newspage, .marketspage) { padding-top: 4.6rem; }
+body.pg.has-alert:not(.page-photos) :is(.weather, .calendar, .todo, .scorespage, .newspage, .marketspage, .camerapage) { padding-top: 4.6rem; }
 /* family page: the week on the left, to-do / packages / notes on the right */
 body.page-family:not(.no-calendar) .calendar { display: block; grid-column: 1 / 7; grid-row: 2; }
 body.page-family:not(.no-todo) .todo { display: block; grid-column: 7 / 13; grid-row: 2; }
@@ -774,3 +774,29 @@ body.page-markets .marketspage { display: flex; flex-direction: column; grid-col
 .mk-news { flex: none; font-size: 0.85rem; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-top: 1px solid var(--panel-edge); padding-top: 0.35rem; }
 .mk-news b { color: var(--accent); font-weight: 600; margin-right: 0.45rem; }
 .mk-news .ago { color: var(--muted); margin-left: 0.45rem; }
+
+/* ---------- Cameras page and pop-up ---------- */
+body.page-cameras .camerapage { display: flex; flex-direction: column; grid-column: 1 / 13; grid-row: 2; gap: 0.8rem; }
+.cam-top { display: flex; align-items: baseline; gap: 1rem; }
+.cam-top h2 { margin: 0; }
+.cam-note { color: var(--warn); font-size: 1rem; }
+.cam-grid { flex: 1; min-height: 0; display: grid; grid-auto-rows: minmax(0, 1fr); gap: 0.8rem; }
+.cam-tile { position: relative; min-height: 0; overflow: hidden; border-radius: 0.8rem; background: #000; border: 1px solid var(--panel-edge); }
+.cam-tile .cam-still, .cam-tile .cam-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.cam-tile .cam-video { opacity: 0; transition: opacity 0.6s; }
+.cam-tile.is-live .cam-video { opacity: 1; }
+.cam-tile.asleep .cam-still { filter: saturate(0.4) brightness(0.65); }
+.cam-bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 0.9rem; padding: 0.6rem 0.9rem; background: linear-gradient(transparent, rgba(0,0,0,0.75)); font-size: 1.05rem; }
+.cam-bar .cam-name { font-size: 1.25rem; }
+.cam-bar .cam-state { color: var(--text-2); display: flex; align-items: center; gap: 0.4rem; }
+.cam-bar .cam-batt { margin-left: auto; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.cam-dot { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: var(--down); box-shadow: 0 0 8px var(--down); animation: nv-blink 1.6s ease-in-out infinite; }
+.cam-tile.is-live .cam-state { color: #fff; font-weight: 700; letter-spacing: 0.08em; }
+.cam-full { position: fixed; inset: 0; z-index: 958; background: #000; }
+.cam-full video, .cam-full img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.cam-full video { opacity: 0; transition: opacity 0.5s; }
+.cam-full.is-live video { opacity: 1; }
+.cam-full-bar { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 1rem; padding: 1rem 1.6rem; background: linear-gradient(rgba(0,0,0,0.7), transparent); font-size: 1.6rem; }
+.cam-full-bar #cam-full-why { color: var(--warn); text-transform: uppercase; letter-spacing: 0.12em; font-size: 1.1rem; }
+.cam-full-left { margin-left: auto; color: var(--text-2); font-variant-numeric: tabular-nums; font-size: 1.2rem; }
+body.night .cam-dot { animation: none; }
