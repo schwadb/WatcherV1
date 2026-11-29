@@ -1151,10 +1151,11 @@ async def news_live(request: Request):
     settings = _settings(request)
     preferred = str((settings.cfg.get("news") or {}).get("video", "abc"))
     if preferred == "off" or preferred not in newsvideo.CHANNELS:
-        return {"preferred": preferred, "streams": []}
+        return {"preferred": preferred, "preferred_name": "", "streams": []}
+    name = newsvideo.CHANNELS[preferred][0]
     if settings.mock:
-        return {"preferred": preferred, "streams": newsvideo.mock_streams(preferred)}
-    return {"preferred": preferred, "streams": await newsvideo.streams(request.app.state.client, preferred)}
+        return {"preferred": preferred, "preferred_name": name, "streams": newsvideo.mock_streams(preferred)}
+    return {"preferred": preferred, "preferred_name": name, "streams": await newsvideo.streams(request.app.state.client, preferred)}
 
 
 @router.get("/api/news/find")

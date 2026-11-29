@@ -1612,6 +1612,12 @@
     $("news-video-label").innerHTML = label;
     if (note) $("news-video-frame").innerHTML = `<div class="nv-msg">${escapeHTML(note)}</div>`;
   }
+  // When the chosen channel isn't live (News Channel Nebraska usually isn't), say who is filling in.
+  function newsVideoStandIn(s) {
+    if (!nv.preferred || s.key === nv.preferred || !nv.preferredName) return "";
+    const tried = (nv.list || []).some((x) => x.key === nv.preferred);  // it was live but its video failed
+    return ` · ${escapeHTML(nv.preferredName)} ${tried ? "wouldn't play" : "isn't live right now"}`;
+  }
   function newsVideoStop() {
     nv.token++;
     clearTimeout(nv.watchdog);
@@ -1629,7 +1635,7 @@
     const token = nv.token;
     newsVideoState("loading", "Finding a live news channel…", "Finding a live news channel…");
     let list = [];
-    try { list = (await getJSON("/api/news/live")).streams || []; } catch (e) { list = []; }
+    try { const d = await getJSON("/api/news/live"); list = d.streams || []; nv.preferred = d.preferred; nv.preferredName = d.preferred_name || ""; } catch (e) { list = []; }
     if (token !== nv.token) return;
     if (!list.length) {
       newsVideoState("none", "Live video", "No live news channel is streaming right now. Trying again in a few minutes.");
@@ -1642,7 +1648,7 @@
       // No player script (blocked or offline): a plain embed of the first live video still has a chance.
       const s0 = list[0];
       $("news-video-frame").innerHTML = `<iframe src="https://www.youtube.com/embed/${encodeURIComponent(s0.video_id)}?autoplay=1&mute=1&controls=0&rel=0&playsinline=1" title="${escapeHTML(s0.name)}" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
-      newsVideoState("embed", `<b>● LIVE</b>${escapeHTML(s0.name)} · muted`);
+      newsVideoState("embed", `<b>● LIVE</b>${escapeHTML(s0.name)} · muted${newsVideoStandIn(s0)}`);
       return;
     }
     if (token !== nv.token) return;
@@ -1672,7 +1678,7 @@
         onReady: (e) => { try { e.target.mute(); e.target.playVideo(); } catch (err) { /* ignore */ } },
         onStateChange: (e) => {
           if (token !== nv.token) return;
-          if (e.data === window.YT.PlayerState.PLAYING) { clearTimeout(nv.watchdog); newsVideoState("playing", `<b>● LIVE</b>${escapeHTML(s.name)} · muted`); }
+          if (e.data === window.YT.PlayerState.PLAYING) { clearTimeout(nv.watchdog); newsVideoState("playing", `<b>● LIVE</b>${escapeHTML(s.name)} · muted${newsVideoStandIn(s)}`); }
           if (e.data === window.YT.PlayerState.ENDED) next();
         },
         onError: next,

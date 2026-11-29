@@ -309,7 +309,10 @@ on every page; Home is the normal layout and is always first.
   rotating every 20 seconds, and a live news channel playing muted beside them.
   Settings → News feeds → News page picks the channel: ABC News Live, NBC News NOW,
   CBS News 24/7, LiveNOW from FOX, Sky News, Bloomberg TV, Al Jazeera English,
-  DW News or FRANCE 24 English (or Off). The dashboard looks up which video each
+  DW News, FRANCE 24 English or **News Channel Nebraska** (or Off). News Channel
+  Nebraska is live on YouTube only now and then (its headline news, weather and
+  sports shows, the State Fair, election night…); the rest of the time the next live
+  channel plays and the label under the video says so. The dashboard looks up which video each
   channel has live right now; if your channel isn't streaming, or its video won't
   play within 30 seconds, the next live channel in that list takes over. If none
   play, the box says so and tries again five minutes later.

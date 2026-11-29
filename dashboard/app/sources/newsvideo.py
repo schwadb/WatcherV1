@@ -26,6 +26,9 @@ CHANNELS: dict[str, tuple[str, str]] = {
     "aljazeera": ("Al Jazeera English", "UCNye-wNBqNL5ZzHSJj3l8Bg"),
     "dw": ("DW News", "UCknLrEdhRCp1aegoMqRaCZg"),
     "france24": ("FRANCE 24 English", "UCQfwfsi5VrQ8yKZ-UWmAEFg"),
+    # Nebraska's own network: live on YouTube a few times a month (headline news, weather and sports
+    # shows, the State Fair, election night…); when it isn't live the next live channel plays instead.
+    "ncn": ("News Channel Nebraska", "UCI3_BqPJuHdaKB4j6dNOk5g"),
 }
 HEADERS = {  # YouTube only sends the full page (with the live video's id) to a browser
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
