@@ -32,6 +32,7 @@ from .sources import radar as radar_src
 from .sources import spotify as spotify_src
 from .sources import sports as sports_src
 from .sources import stocks as stocks_src
+from .sources import markets as markets_src
 from .sources import weather as weather_src
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -43,7 +44,7 @@ _PHOTO_ID = re.compile(r"^[0-9a-f]{20}\.jpg$")
 
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
-PERSISTED_SOURCES = ("weather", "alerts", "stocks", "sports", "calendar", "news")  # not radar (frame links expire), photos, nowplaying
+PERSISTED_SOURCES = ("weather", "alerts", "stocks", "sports", "calendar", "news", "markets")  # not radar (frame links expire), photos, nowplaying
 
 
 def build_sources(settings: Settings, client: httpx.AsyncClient) -> dict[str, tuple[SourceCache, object]]:
@@ -74,6 +75,8 @@ def build_sources(settings: Settings, client: httpx.AsyncClient) -> dict[str, tu
     fetchers["photos"] = partial(photos_src.fetch, settings)
     if settings.panel("todo"):  # packages share the to-do panel
         fetchers["packages"] = partial(packages_src.fetch, None, settings, FIXTURES / "track17.json") if settings.mock else partial(packages_src.fetch, client, settings)
+    if "markets" in ((settings.cfg.get("pages") or {}).get("list") or []) and markets_src.symbols(settings):
+        fetchers["markets"] = partial(markets_src.mock_fetch, settings, FIXTURES / "markets") if settings.mock else partial(markets_src.fetch, client, settings)
     if not settings.mock and settings.panel("photos") and settings.cfg["photos"].get("art", True):
         from .sources import art as art_src
 
@@ -102,11 +105,15 @@ def build_sources(settings: Settings, client: httpx.AsyncClient) -> dict[str, tu
         "nowplaying": lambda: 60.0,
         "art": lambda: 24 * 3600.0,
         "packages": lambda: packages_src.REFRESH_MINUTES * 60.0,
+        "markets": lambda: markets_src.interval_seconds(settings),
     }
     sources = {name: (SourceCache(name, intervals[name]), fetchers[name]) for name in fetchers}
     for name in PERSISTED_SOURCES:  # remembered across restarts so a reboot shows last night's data, not "no data"
         if name in sources and not settings.mock:
             sources[name][0].persist_path = settings.cache_dir / "sources" / f"{name}.json"
+    if "markets" in sources:  # the snapshot may be reused after a restart or settings save, so it needs its cache
+        m_cache, m_fetch = sources["markets"]
+        sources["markets"] = (m_cache, partial(m_fetch, cache=m_cache))
     if "sports" in sources:  # poll faster while a game is live
         cache = sources["sports"][0]
         cache.interval = lambda: sports_src.interval_seconds(settings, cache)

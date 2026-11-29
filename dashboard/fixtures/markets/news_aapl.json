@@ -1,0 +1,34 @@
+{
+ "news": [
+  {
+   "title": "Apple Just Closed at a Record High. The 700 Shares a 66-Year-Old Bought 10 Years Ago Are Now Worth $1 Million and Pay Him $252 a Month. Selling It All at Once Would Cost $183,000 in Federal Tax",
+   "publisher": "24/7 Wall St.",
+   "link": "https://finance.yahoo.com/markets/stocks/articles/apple-just-closed-record-high-042300719.html",
+   "providerPublishTime": 1795926180,
+   "relatedTickers": [
+    "AAPL"
+   ]
+  },
+  {
+   "title": "OpenAI Countersues Apple, Saying It Pushed Suppliers to Shun Its Jony Ive Devices. Here\u2019s What\u2019s at Stake",
+   "publisher": "TIKR",
+   "link": "https://finance.yahoo.com/markets/stocks/articles/openai-countersues-apple-saying-pushed-041240092.html",
+   "providerPublishTime": 1795925560,
+   "relatedTickers": [
+    "OPAI.PVT",
+    "AAPL",
+    "AVGO",
+    "QCOM"
+   ]
+  },
+  {
+   "title": "Apple (AAPL) Faces Trade Secret And Supplier Interference Countersuit",
+   "publisher": "Simply Wall St.",
+   "link": "https://finance.yahoo.com/technology/ai/articles/apple-aapl-faces-trade-secret-220807321.html",
+   "providerPublishTime": 1795903687,
+   "relatedTickers": [
+    "AAPL"
+   ]
+  }
+ ]
+}

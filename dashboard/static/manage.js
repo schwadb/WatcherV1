@@ -215,9 +215,14 @@
     if (kind === "stock") div.innerHTML = `<input class="sym" placeholder="SPY" value="${esc(data.sym)}" style="text-transform:uppercase"><input class="name" placeholder="Shown as (S&P 500)" value="${esc(data.name)}"><button type="button" class="del">✕</button>`;
     if (kind === "cd") div.innerHTML = `<input class="title" placeholder="Vacation" value="${esc(data.title)}"><input class="date" type="date" value="${esc(data.date)}"><input class="icon" placeholder="🎉" maxlength="4" value="${esc(data.icon)}"><button type="button" class="del">✕</button>`;
     if (kind === "feed") div.innerHTML = `<input class="name" placeholder="NPR" value="${esc(data.name)}"><input class="url" placeholder="https://… /rss.xml" value="${esc(data.url)}"><button type="button" class="del">✕</button>`;
+    if (kind === "mk") div.innerHTML = `<span class="sym">${esc(data.symbol)}</span><input class="name" placeholder="Shown as (optional)" value="${esc(data.name)}"><span class="mv"><button type="button" class="up" title="Move up">▲</button><button type="button" class="down" title="Move down">▼</button></span><button type="button" class="del">✕</button>${data.hint ? `<small class="hint">${esc(data.hint)}</small>` : ""}`;
     if (kind === "team") div.innerHTML = `${data.logo ? `<img src="${esc(data.logo)}" alt="">` : "<span></span>"}<span>${esc(data.name || data.team)} <small class="hint">${esc(data.sport)} / ${esc(data.league)} · ${esc(data.team)}</small></span><button type="button" class="del">✕</button>`;
     div.dataset.json = JSON.stringify(data);
-    div.querySelector(".del").addEventListener("click", () => div.remove());
+    div.querySelector(".del").addEventListener("click", () => { div.remove(); if (kind === "mk") mkRefresh(); });
+    if (kind === "mk") {
+      div.querySelector(".up").addEventListener("click", () => { if (div.previousElementSibling) div.parentElement.insertBefore(div, div.previousElementSibling); });
+      div.querySelector(".down").addEventListener("click", () => { if (div.nextElementSibling) div.parentElement.insertBefore(div.nextElementSibling, div); });
+    }
     return div;
   }
   const ADD_TARGET = { calendar: ["calendar-list", "cal"], stock: ["stock-list", "stock"], countdown: ["countdown-list", "cd"], feed: ["feed-list", "feed"] };
@@ -275,6 +280,13 @@
     setField(p, "photos.captions", c.photos.captions !== false); setField(p, "photos.memories", c.photos.memories !== false);
     setField(p, "photos.art", c.photos.art !== false); setField(p, "photos.art_every", c.photos.art_every || 4); setField(p, "photos.artists", (c.photos.artists || []).join(", "));
     setField(forms.news, "news.quotes", c.news.quotes !== false); setField(forms.news, "news.quote_every", c.news.quote_every || 4);
+    const mkc = c.markets || {};
+    $("mk-list").replaceChildren(...(mkc.symbols || []).map((x) => row("mk", x)));
+    const tms = [...document.querySelectorAll(".mk-time")];
+    tms.forEach((el, i) => { el.value = (mkc.times || [])[i] || ""; });
+    $("mk-auto").textContent = (mkc.auto_times || []).map((t) => { const [h, m] = t.split(":").map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); }).join(", ");
+    setField(forms.markets, "markets.seconds", mkc.seconds || 12); setField(forms.markets, "markets.headlines", mkc.headlines !== false);
+    mkRefresh(); if (!mkPresets.length) loadMkPresets();
     setField(forms.news, "news.video", c.news.video || "off"); setField(forms.news, "news.page_images", c.news.page_images !== false);
     const pg = c.pages || {};
     setField(forms.pages, "pages.cycle", pg.cycle !== false); setField(forms.pages, "pages.seconds", pg.seconds || 60);
@@ -300,6 +312,7 @@
       case "scores": return { config: { scores: { leagues: [...form.querySelectorAll('input[type=checkbox]:checked')].map((i) => i.name.replace(/^scores\./, "")), high_schools: g("scores.high_schools").split(",").map((x) => x.trim()).filter(Boolean) } } };
       case "countdowns": return { config: { countdowns: [...$("countdown-list").children].map((r) => ({ title: r.querySelector(".title").value, date: r.querySelector(".date").value, icon: r.querySelector(".icon").value })) } };
       case "news": return { config: { news: { feeds: [...$("feed-list").children].map((r) => ({ name: r.querySelector(".name").value, url: r.querySelector(".url").value })), quotes: g("news.quotes"), quote_every: Number(g("news.quote_every")), video: g("news.video"), page_images: g("news.page_images") } } };
+      case "markets": return { config: { markets: { symbols: [...$("mk-list").children].map((r) => ({ symbol: JSON.parse(r.dataset.json).symbol, name: r.querySelector(".name").value.trim() })), times: [...document.querySelectorAll(".mk-time")].map((el) => el.value).filter(Boolean), seconds: Number(g("markets.seconds")), headlines: g("markets.headlines") } } };
       case "pages": return { config: { pages: { cycle: g("pages.cycle"), seconds: Number(g("pages.seconds")), list: ["home", ...[...$("pages-list").querySelectorAll("input:checked")].map((i) => i.value)] } } };
       case "photos": return { config: { photos: { seconds_per_photo: Number(g("photos.seconds_per_photo")), order: g("photos.order"), max_upload_mb: Number(g("photos.max_upload_mb")), fit: g("photos.fit"), art: g("photos.art"), art_every: Number(g("photos.art_every")), artists: g("photos.artists"), art_sources: ["aic", "met", "cma"].filter((k) => g("photos.art_sources." + k)), captions: g("photos.captions"), memories: g("photos.memories") }, todo: { max_items: Number(g("todo.max_items")) } } };
       case "display": return { config: { display: { screen_off: g("display.screen_off"), screen_on: g("display.screen_on"), dim_from: g("display.dim_from"), dim_level: g("display.dim_level"), night_mode: g("display.night_mode"), night_from: g("display.night_from"), night_to: g("display.night_to"), reload_at: g("display.reload_at"), control: g("display.control"), start_at_login: g("display.start_at_login"), locked_kiosk: g("display.locked_kiosk"), stop_idle_lock: g("display.stop_idle_lock") } } };
@@ -458,6 +471,73 @@
   $("feed-find-btn").addEventListener("click", findFeed);
   $("feed-find").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); findFeed(); } });
   $("feed-list").addEventListener("input", renderFeedCatalog);
+
+  // ---------- markets page: search, quick add, the list --------------------------------------------
+  let mkPresets = [], mkGroup = "", mkMax = 50;
+  const mkSymbols = () => [...$("mk-list").children].map((r) => JSON.parse(r.dataset.json).symbol);
+  function mkRefresh() {
+    const n = mkSymbols().length;
+    $("mk-count").textContent = `(${n} of ${mkMax})`;
+    renderMkPresets();
+  }
+  function mkAdd(symbol, name, hint) {
+    const have = mkSymbols();
+    if (have.includes(symbol)) { toast(`${symbol} is already on the list.`); return false; }
+    if (have.length >= mkMax) { toast(`The list is full (${mkMax}). Remove one first.`, true); return false; }
+    addRow("mk-list", "mk", { symbol, name: name || "", hint: hint || "" }, false);
+    toast(`${name || symbol} added. Press Save.`);
+    mkRefresh();
+    return true;
+  }
+  function renderMkPresets() {
+    const have = mkSymbols();
+    $("mk-groups").replaceChildren(...mkPresets.map((g) => {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = g.group;
+      b.classList.toggle("active", g.group === mkGroup);
+      b.addEventListener("click", () => { mkGroup = g.group === mkGroup ? "" : g.group; renderMkPresets(); });
+      return b;
+    }));
+    const g = mkPresets.find((x) => x.group === mkGroup);
+    $("mk-preset").replaceChildren(...(g ? g.items : []).map(([sym, name]) => {
+      const b = document.createElement("button"); b.type = "button";
+      const got = have.includes(sym);
+      b.classList.toggle("have", got);
+      b.innerHTML = `<span>${esc(name)} <small class="hint">${esc(sym)}</small></span><span class="add">${got ? "added" : "+ Add"}</span>`;
+      b.addEventListener("click", () => mkAdd(sym, name));
+      return b;
+    }));
+  }
+  async function loadMkPresets() {
+    try { const d = await api("/api/markets/presets"); mkPresets = d.groups; mkMax = d.max || 50; mkRefresh(); } catch (e) { /* the search still works */ }
+  }
+  async function mkFind() {
+    const q = $("mk-find").value.trim();
+    if (!q) return;
+    $("mk-found").textContent = "Searching…";
+    try {
+      const d = await api(`/api/markets/search?q=${encodeURIComponent(q)}`);
+      if (!d.results.length) { $("mk-found").textContent = "Nothing found. Try another name, or the exact symbol."; return; }
+      const have = mkSymbols();
+      $("mk-found").replaceChildren(...d.results.map((r) => {
+        const b = document.createElement("button"); b.type = "button";
+        const got = have.includes(r.symbol);
+        b.classList.toggle("have", got);
+        b.innerHTML = `<span><b>${esc(r.symbol)}</b> ${esc(r.name)}<small class="hint">${esc([r.type, r.exchange].filter(Boolean).join(" · "))}</small></span><span class="add">${got ? "added" : "+ Add"}</span>`;
+        b.addEventListener("click", () => { if (mkAdd(r.symbol, "", [r.name, r.type].filter(Boolean).join(" · "))) b.classList.add("have"); });
+        return b;
+      }));
+    } catch (err) { $("mk-found").textContent = err.message; }
+  }
+  $("mk-find-btn").addEventListener("click", mkFind);
+  $("mk-find").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); mkFind(); } });
+  $("mk-update").addEventListener("click", async () => {
+    $("mk-status").textContent = "Updating… (up to a minute with a long list)";
+    try {
+      const env = await api("/api/markets/update", { method: "POST" });
+      const d = env.data || {};
+      $("mk-status").textContent = env.ok ? `Updated: ${(d.items || []).length} symbols${(d.missing || []).length ? `; couldn't get ${d.missing.map((m) => m.symbol).join(", ")}` : ""}.` : `Not updated: ${env.error || "unknown error"}`;
+    } catch (err) { $("mk-status").textContent = err.message; }
+  });
 
   // ---------- scores tab -----------------------------------------------------------------------
   const scoresState = { league: "", leagues: [], timer: null };

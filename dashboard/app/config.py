@@ -51,7 +51,15 @@ DEFAULTS: dict[str, Any] = {
     "countdowns": [],
     "sports": {"refresh_minutes": 10, "rotate_seconds": 12, "teams": []},
     "news": {"refresh_minutes": 10, "max_headlines": 40, "feeds": [], "quotes": True, "quote_every": 4, "page_images": True, "video": "abc"},
-    "pages": {"cycle": True, "seconds": 60, "list": ["home", "weather", "photos", "family", "sports", "news"]},
+    "pages": {"cycle": True, "seconds": 60, "list": ["home", "weather", "photos", "family", "sports", "news", "markets"]},
+    "markets": {  # the Markets page (Settings → Markets page); snapshots from Yahoo Finance at these local times
+        "symbols": [{"symbol": "^GSPC", "name": "S&P 500"}, {"symbol": "^DJI", "name": "Dow Jones"}, {"symbol": "^IXIC", "name": "Nasdaq"},
+                    {"symbol": "ZC=F", "name": "Corn"}, {"symbol": "ZS=F", "name": "Soybeans"}, {"symbol": "LE=F", "name": "Live cattle"},
+                    {"symbol": "CL=F", "name": "Crude oil"}, {"symbol": "GC=F", "name": "Gold"}, {"symbol": "BTC-USD", "name": "Bitcoin"}],
+        "times": [],          # empty = before the open, noon and after the close, in local time
+        "seconds": 12,        # per screen of six symbols
+        "headlines": True,
+    },
     "photos": {"folder": "photos", "seconds_per_photo": 20, "order": "shuffle", "rescan_minutes": 5, "max_size": 1920, "max_upload_mb": 25, "fit": "fit", "art": True, "art_every": 4, "art_per_artist": 5, "artists": [], "art_sources": ["aic", "met", "cma"], "captions": True, "memories": True},
     "todo": {"max_items": 8},
     "now_playing": {"provider": "off", "refresh_seconds": 10, "device_name": "Dashboard"},
@@ -195,6 +203,7 @@ class Settings:
             "chronalert": {**DEFAULTS["chronalert"], **(c.get("chronalert") or {})},
             "globe": {**DEFAULTS["globe"], **(c.get("globe") or {})},
             "pages": {**DEFAULTS["pages"], **(c.get("pages") or {})},
+            "markets": {"seconds": int((c.get("markets") or {}).get("seconds") or 12), "count": len((c.get("markets") or {}).get("symbols") or [])},
             "news_page": {"video": (c.get("news") or {}).get("video", "abc"), "images": bool((c.get("news") or {}).get("page_images", True))},
             "reload_at": c["display"]["reload_at"],
             "mock": self.mock,

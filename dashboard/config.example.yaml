@@ -94,8 +94,18 @@ sports:
 
 pages:                        # the TV cycles through full-screen pages (Settings → Pages)
   cycle: true
-  seconds: 60                 # per page, 15–600
-  list: [home, weather, photos, family, sports, news]
+  seconds: 60                 # per page, 15–600 (the Markets page stays until every symbol has been shown)
+  list: [home, weather, photos, family, sports, news, markets]
+
+markets:                      # the Markets page (Settings → Markets page); free data from Yahoo Finance, no key
+  symbols:                    # up to 50: stocks (DE), ETFs (SPY), indexes (^GSPC), futures (ZC=F), crypto (BTC-USD)
+    - {symbol: "^GSPC", name: "S&P 500"}
+    - {symbol: "ZC=F", name: "Corn"}
+    - {symbol: "LE=F", name: "Live cattle"}
+    - {symbol: "BTC-USD", name: "Bitcoin"}
+  times: []                   # local update times, e.g. ["08:00", "12:00", "15:30"]; empty = before the open, noon, after the close
+  seconds: 12                 # per screen of six symbols
+  headlines: true
 
 news:
   refresh_minutes: 10

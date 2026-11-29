@@ -271,9 +271,39 @@
         <label class="check"><input type="checkbox" value="family"> Family: calendar, to-do, note, packages and messages</label>
         <label class="check"><input type="checkbox" value="sports"> Sports: today's scoreboard</label>
         <label class="check"><input type="checkbox" value="news"> News: headline cards with pictures and live video</label>
+        <label class="check"><input type="checkbox" value="markets"> Markets: your stocks, commodities and crypto (stays until every symbol has been shown)</label>
       </div>
       <p class="muted">On the TV a keyboard's ← → flips pages, P pauses the cycling, and a swipe on a touch screen flips too.</p>
       <div class="row end"><button type="submit">Save</button></div>
+    </form>
+
+    <form class="card" data-section="markets">
+      <h2>Markets page</h2>
+      <p class="muted">Up to 50 stocks, ETFs, indexes, commodities or cryptocurrencies. The TV shows an overview (biggest moves and a color map of everything), then six per screen: price and change, a 3-month chart, 1-week to 1-year returns, day and 52-week ranges, volume, the 50- and 200-day averages and, for stocks, market cap, P/E, dividend, next earnings, the analyst rating and the latest headline. Prices are a snapshot from Yahoo Finance (free, no key), taken at the update times below.</p>
+      <div class="row">
+        <input id="mk-find" type="text" placeholder="Search: Apple, corn, bitcoin… or a symbol like MSFT">
+        <button type="button" id="mk-find-btn">Search</button>
+      </div>
+      <div class="results" id="mk-found"></div>
+      <h3>Quick add</h3>
+      <div class="chips" id="mk-groups"></div>
+      <div class="results" id="mk-preset"></div>
+      <h3>Your list <span class="muted" id="mk-count"></span></h3>
+      <p class="muted">"Shown as" is optional; leave it blank to use the name from Yahoo. ▲ ▼ change the order on the TV.</p>
+      <div class="list" id="mk-list"></div>
+      <h3>Update times</h3>
+      <p class="muted">Leave these blank for before the open, noon and after the close (<span id="mk-auto"></span> here). Each update takes a minute or so with a long list.</p>
+      <div class="row three">
+        <label>Update 1 <input class="mk-time" type="time"></label>
+        <label>Update 2 <input class="mk-time" type="time"></label>
+        <label>Update 3 <input class="mk-time" type="time"></label>
+      </div>
+      <div class="row two">
+        <label>Seconds per screen of six <input name="markets.seconds" type="number" min="6" max="60"></label>
+        <label class="check"><input name="markets.headlines" type="checkbox"> Show the latest headline for each</label>
+      </div>
+      <p class="muted" id="mk-status"></p>
+      <div class="row end"><button type="button" class="ghost" id="mk-update">Update now</button><button type="submit">Save</button></div>
     </form>
 
     <form class="card" data-section="news">

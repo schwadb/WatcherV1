@@ -1,0 +1,60 @@
+{
+ "quotes": [
+  {
+   "symbol": "CORN",
+   "shortname": "Teucrium Corn Fund ETV",
+   "longname": "Teucrium Corn Fund",
+   "quoteType": "ETF",
+   "exchDisp": "NYSEArca",
+   "typeDisp": "ETF"
+  },
+  {
+   "symbol": "GLW",
+   "shortname": "Corning Incorporated",
+   "longname": "Corning Incorporated",
+   "quoteType": "EQUITY",
+   "exchDisp": "NYSE",
+   "typeDisp": "Equity"
+  },
+  {
+   "symbol": "ZC=F",
+   "shortname": "Corn Futures,Mar-2027",
+   "longname": null,
+   "quoteType": "FUTURE",
+   "exchDisp": "Chicago Board of Trade",
+   "typeDisp": "Futures"
+  },
+  {
+   "symbol": "XC=F",
+   "shortname": "Mini-Corn Futures,Dec-2026",
+   "longname": null,
+   "quoteType": "FUTURE",
+   "exchDisp": "Chicago Board of Trade",
+   "typeDisp": "Futures"
+  },
+  {
+   "symbol": "ZCT=F",
+   "shortname": "Corn TAS Futures,Mar-2027",
+   "longname": null,
+   "quoteType": "FUTURE",
+   "exchDisp": "Chicago Board of Trade",
+   "typeDisp": "Futures"
+  },
+  {
+   "symbol": "MZC=F",
+   "shortname": "Micro Corn Futures,Mar-2027",
+   "longname": null,
+   "quoteType": "FUTURE",
+   "exchDisp": "Chicago Board of Trade",
+   "typeDisp": "Futures"
+  },
+  {
+   "symbol": "CLM",
+   "shortname": "Cornerstone Strategic Value Fd",
+   "longname": "Cornerstone Strategic Investment Fund, Inc.",
+   "quoteType": "EQUITY",
+   "exchDisp": "NYSE MKT",
+   "typeDisp": "Equity"
+  }
+ ]
+}

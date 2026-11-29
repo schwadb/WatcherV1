@@ -6,6 +6,8 @@ Mutating routes require the PIN when DASHBOARD_PIN is set in .env.
 from __future__ import annotations
 
 import asyncio
+import json
+from functools import partial
 import io
 import logging
 import os
@@ -36,6 +38,7 @@ from .config import DEFAULTS, ROOT, Settings
 from .pages import page_response
 from .screen import close_dashboard, dashboard_window_running, launch_dashboard, run_screen, set_autostart
 from .sources import packages as packages_src
+from .sources.markets import auto_times as markets_auto_times
 from .sources import photos as photos_src
 from .sources import spotify as spotify_src
 from .store import JsonStore
@@ -450,6 +453,10 @@ def editable_config(settings: Settings) -> dict[str, Any]:
         "countdowns": [{"title": x.get("title", ""), "date": str(x.get("date", "")), "icon": x.get("icon", "")} for x in (c.get("countdowns") or []) if isinstance(x, dict)],
         "sports": {"teams": [{"sport": t.get("sport", ""), "league": t.get("league", ""), "team": str(t.get("team", t.get("team_id", ""))), "name": t.get("name", "")} for t in (sports_cfg.get("teams") or []) if isinstance(t, dict)]},
         "pages": {**DEFAULTS["pages"], **(c.get("pages") or {})},
+        "markets": {"symbols": [{"symbol": str(x.get("symbol", "")), "name": str(x.get("name", ""))} for x in ((c.get("markets") or {}).get("symbols") or []) if isinstance(x, dict)],
+                    "times": [str(t) for t in ((c.get("markets") or {}).get("times") or [])],
+                    "auto_times": markets_auto_times(settings.timezone),
+                    "seconds": int((c.get("markets") or {}).get("seconds") or 12), "headlines": bool((c.get("markets") or {}).get("headlines", True))},
         "news": {"page_images": (c.get("news") or {}).get("page_images", True), "video": (c.get("news") or {}).get("video", "abc"), "feeds": [{"name": f.get("name", ""), "url": f.get("url", "")} for f in (c["news"].get("feeds") or []) if isinstance(f, dict)], "quotes": c["news"].get("quotes", True), "quote_every": c["news"].get("quote_every", 4)},
         "photos": {k: c["photos"].get(k, DEFAULTS["photos"][k]) for k in ("seconds_per_photo", "order", "max_upload_mb", "fit", "art", "art_every", "artists", "art_sources", "captions", "memories")},
         "todo": {"max_items": (c.get("todo") or {}).get("max_items", 8)},
@@ -526,6 +533,32 @@ def validate_config(body: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
         wanted = [str(x).strip().lower() for x in (pg.get("list") or []) if str(x).strip().lower() in PAGE_KEYS]
         order = ["home"] + [k for k in PAGE_KEYS if k != "home" and k in wanted]
         clean["pages"] = {"cycle": bool(pg.get("cycle", True)), "seconds": int(num("pages", "seconds", 15, 600, int) or 60), "list": order}
+    if "markets" in body:
+        from .sources.markets import MAX_SYMBOLS, SYMBOL_RE
+
+        mk = body["markets"] or {}
+        rows, seen = [], set()
+        for i, row in enumerate(mk.get("symbols") or []):
+            sym = str((row or {}).get("symbol", "") if isinstance(row, dict) else row).strip().upper()
+            if not sym:
+                continue
+            if not SYMBOL_RE.match(sym):
+                errors.append(f"markets symbol {i + 1}: {sym[:24]!r} isn't a symbol (letters, digits and . - = ^ only)")
+                continue
+            if sym not in seen:
+                seen.add(sym)
+                rows.append({"symbol": sym, "name": str((row or {}).get("name", "") if isinstance(row, dict) else "").strip()[:40]})
+        if len(rows) > MAX_SYMBOLS:
+            errors.append(f"markets: at most {MAX_SYMBOLS} symbols (you have {len(rows)})")
+        when = [str(t).strip() for t in (mk.get("times") or []) if str(t).strip()]
+        bad = [t for t in when if not _HHMM.match(t)]
+        if bad:
+            errors.append(f"markets.times: {', '.join(bad)} isn't a time like 08:00")
+        if len(when) > 6:
+            errors.append("markets.times: at most 6 update times")
+        clean["markets"] = {"symbols": rows, "times": sorted({f"{int(t.split(':')[0]):02d}:{t.split(':')[1]}" for t in when if _HHMM.match(t)}),
+                            "seconds": int(num("markets", "seconds", 6, 60, int) or 12) if "seconds" in mk else 12,
+                            "headlines": bool(mk.get("headlines", True))}
     if "remote" in body:
         try:
             clean["remote"] = {"hostname": tunnel.valid_hostname((body["remote"] or {}).get("hostname", ""))}
@@ -1019,7 +1052,7 @@ async def globe_autostart(request: Request):
 
 
 CLOCK_STYLES = ("classic", "neon", "led", "hud", "rings")
-PAGE_KEYS = ("home", "weather", "photos", "family", "sports", "news")
+PAGE_KEYS = ("home", "weather", "photos", "family", "sports", "news", "markets")
 from .sources.newsvideo import CHANNELS as _NEWS_CHANNELS  # noqa: E402
 NEWS_VIDEO = {"off": "", **{k: v[1] for k, v in _NEWS_CHANNELS.items()}}  # YouTube channel ids of the free 24/7 news streams
 
@@ -1068,6 +1101,46 @@ async def news_catalog(request: Request):
     from .sources.news import FEED_CATALOG
 
     return {"groups": FEED_CATALOG}
+
+
+@router.get("/api/markets/presets")
+async def markets_presets(request: Request):
+    from .sources.markets import MAX_SYMBOLS, PRESETS
+
+    return {"groups": PRESETS, "max": MAX_SYMBOLS}
+
+
+@router.get("/api/markets/search")
+async def markets_search(request: Request, q: str = ""):
+    """Company, commodity or coin name (or symbol) -> Yahoo symbols to add."""
+    require_pin(request)
+    from .sources import markets
+
+    q = q.strip()
+    if len(q) < 1:
+        raise HTTPException(422, "type a name or symbol")
+    if _settings(request).mock:
+        rows = markets.parse_search(json.loads((ROOT / "fixtures" / "markets" / "search.json").read_text()))
+        exact = q.upper()
+        if markets.SYMBOL_RE.match(exact) and all(r["symbol"] != exact for r in rows):
+            rows.insert(0, {"symbol": exact, "name": exact, "type": "Stock", "exchange": ""})
+        return {"results": rows}
+    try:
+        return {"results": await markets.search(request.app.state.client, q)}
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(502, f"Yahoo search didn't answer ({exc.__class__.__name__}); try again, or type the exact symbol")
+
+
+@router.post("/api/markets/update")
+async def markets_update(request: Request):
+    """Take a new snapshot now (the phone's "Update now")."""
+    require_pin(request)
+    sources = request.app.state.sources
+    if "markets" not in sources:
+        raise HTTPException(409, "Turn on the Markets page (Settings → Pages) and add at least one symbol first")
+    cache, fetch = sources["markets"]
+    await refresh_once(cache, partial(fetch, force=True))
+    return cache.envelope()
 
 
 @router.get("/api/news/live")

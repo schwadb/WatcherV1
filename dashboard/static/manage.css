@@ -66,6 +66,12 @@ button:disabled { opacity: 0.5; cursor: default; }
 .item.stock { grid-template-columns: 6rem 1fr auto; }
 .item.cd { grid-template-columns: 1fr 9rem 3.5rem auto; }
 .item.feed { grid-template-columns: 7rem 1fr auto; }
+.item.mk { grid-template-columns: 6.5rem 1fr auto auto; }
+.item.mk .sym { font-weight: 700; font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; }
+.item.mk .mv { display: flex; gap: 0.25rem; }
+.item.mk .mv button { min-height: auto; padding: 0.3rem 0.55rem; background: transparent; border: 1px solid var(--edge); color: var(--text); }
+.item.mk .hint { grid-column: 1 / -1; }
+.row.three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6rem; }
 .item.team { grid-template-columns: auto 1fr auto; }
 .item.team img { width: 2.2rem; height: 2.2rem; }
 .item .del { background: transparent; color: var(--down); border: 1px solid rgba(255,107,107,0.4); padding: 0.3rem 0.6rem; min-height: auto; }

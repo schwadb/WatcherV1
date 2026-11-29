@@ -284,6 +284,7 @@ Settings → Pages. The TV flips through full-screen pages with a soft crossfade
 60 seconds each by default (15 to 600). The clock bar and the news ticker stay
 on every page; Home is the normal layout and is always first.
 
+- **Markets**: your stocks, commodities and crypto; see [Markets page](#markets-page).
 - **Weather**: a large radar on the right; on the left, three panels take turns
   every 20 seconds with a left-to-right wipe (Today → 10-Day → Details):
   - **Today**: current conditions, today's outlook, the sun arc and "rain starts
@@ -317,6 +318,37 @@ on every page; Home is the normal layout and is always first.
 Untick a page to leave it out. With a keyboard on the TV, ← → flip pages, P
 pauses the cycling, and a swipe flips on a touch screen. Cycling waits while a
 full-screen panel (radar, globe, scoreboard, music) is open or the screen is off.
+
+### Markets page
+
+Settings → Markets page. Add up to 50 stocks, ETFs, indexes, commodity futures or
+cryptocurrencies: search by name ("deere", "corn", "bitcoin") or symbol, or tap a
+quick-add group (Indexes, Farm, Energy & metals, Crypto, Rates & dollar, Big stocks).
+Give any of them a shorter name, and use ▲ ▼ to set the order. Tick Markets in
+Settings → Pages to show it.
+
+The data is a snapshot from Yahoo Finance (free, no key) taken at three times a
+day: before the US market opens, at noon and after it closes (8:00 AM, 12:00 PM
+and 3:30 PM in Central time). Set your own times on the same card, or press
+**Update now**. The page says when the snapshot was taken and when the next one is due.
+
+On the TV the page opens with an **overview**: how many are up and down, the five
+biggest gains and drops, and a color map of the whole list. Then six symbols per
+screen, wiping left to right every 12 seconds (adjustable), each with:
+
+- price and today's change (and the pre-market or after-hours price when there is one)
+- a 3-month chart and the 1-week, 1-month, 3-month, year-to-date and 1-year changes
+- where the price sits in today's range and the 52-week range
+- volume compared with normal, and the 50- and 200-day averages (above or below)
+- for stocks and ETFs: market cap, P/E, dividend yield, next earnings date and the
+  analysts' average rating
+- the latest headline about it
+
+Futures show their contract month and are priced the way the market quotes them:
+grains and cattle in cents (463.00¢/bu corn), oil in dollars per barrel, gold per
+ounce. The page stays up until every screen has been shown once, however long
+the list (about two minutes for 50 symbols), then the pages move on.
+With a keyboard on the TV, ↓ and ↑ step through the screens.
 
 ### Storm mode (a warning takes over the screen)
 

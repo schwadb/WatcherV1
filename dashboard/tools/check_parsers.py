@@ -226,6 +226,42 @@ check("news video: live channel page gives its live video id", _yt("live") == "C
 check("news video: a bot-check page still points at the live video", _yt("botcheck") == "HvZt-nh9sGg")
 check("news video: a channel that isn't live, or only has a scheduled stream, gives nothing", _yt("offline") is None and _yt("upcoming") is None)
 
+# ---- markets ----------------------------------------------------------------------------------
+from app.sources import markets as _mk
+_mkq = {r["symbol"]: r for r in json.loads((FX / "markets" / "quote.json").read_text())["quoteResponse"]["result"]}
+_mkc = {k: v["chart"]["result"][0] for k, v in json.loads((FX / "markets" / "charts.json").read_text()).items()}
+_now = datetime.fromtimestamp(_mkc["AAPL"]["timestamp"][-1], timezone.utc)
+_corn = _mk.build_item("ZC=F", "", _mkq["ZC=F"], _mkc["ZC=F"], None, _now)
+_oil = _mk.build_item("CL=F", "", _mkq["CL=F"], _mkc["CL=F"], None, _now)
+_aapl = _mk.build_item("AAPL", "", _mkq["AAPL"], _mkc["AAPL"], _mk.parse_headline(json.loads((FX / "markets" / "news_aapl.json").read_text()), "AAPL"), _now)
+_spy = _mk.build_item("SPY", "", _mkq["SPY"], _mkc["SPY"], None, _now)
+_btc = _mk.build_item("BTC-USD", "", _mkq["BTC-USD"], _mkc["BTC-USD"], None, _now)
+_bare = _mk.build_item("ZS=F", "Beans", None, _mkc["ZS=F"], None, _now)
+check("markets: futures get a plain name, contract month and unit", (_corn["name"], _corn["contract"], _corn["unit"], _corn["currency"], _corn["type_label"]) == ("Corn", "Mar 2027", "/bu", "USX", "Commodity") and (_oil["name"], _oil["contract"], _oil["unit"]) == ("Crude Oil", "Jan 2027", "/bbl"))
+check("markets: stock card has fundamentals, after-hours price, rating, earnings date and headline", _aapl["pe"] > 0 and _aapl["market_cap"] > 1e12 and _aapl["ext"]["label"] == "After hours" and _aapl["rating"]["label"] == "Buy" and _aapl["earnings"] and _aapl["headline"]["publisher"])
+check("markets: returns for 1W/1M/3M/YTD/1Y and a 3-month chart", all(v is not None for v in _aapl["perf"].values()) and 50 <= len(_aapl["spark"]) <= 95 and 60 <= len(_btc["spark"]) <= 95)
+check("markets: names: a cut-off short name is replaced by the long one; crypto loses 'USD'; a chosen name wins", _spy["name"].endswith("Trust") and _btc["name"] == "Bitcoin" and _bare["name"] == "Beans")
+check("markets: without Yahoo's batch quote, price and change come from the chart", _bare["price"] == _mkc["ZS=F"]["meta"]["regularMarketPrice"] and _bare["prev_close"] and _bare["change_pct"] is not None and _bare["pe"] is None)
+check("markets: search results are typed", any(r["symbol"] == "ZC=F" and r["type"] == "Commodity" for r in _mk.parse_search(json.loads((FX / "markets" / "search.json").read_text()))))
+check("markets: automatic times are before the open, noon and after the close, in local time", _mk.auto_times("America/Chicago") == ["08:00", "12:00", "15:30"] and _mk.auto_times("America/Los_Angeles") == ["06:00", "12:00", "13:30"])
+_CT = __import__("zoneinfo").ZoneInfo("America/Chicago")
+check("markets: phases of the trading day", [_mk.phase(datetime(2026, 12, 1, h, m, tzinfo=_CT))[0] for h, m in ((7, 50), (12, 0), (15, 35))] == ["pre", "open", "post"] and _mk.phase(datetime(2026, 11, 28, 12, 0, tzinfo=_CT))[0] == "weekend")
+_mks = load_settings(); _mks.cfg["markets"] = {"symbols": [{"symbol": "aapl"}, {"symbol": "AAPL"}, {"symbol": "zc=f", "name": "Corn"}], "times": []}
+check("markets: symbols are upper-cased and de-duplicated", [w["symbol"] for w in _mk.symbols(_mks)] == ["AAPL", "ZC=F"])
+check("markets: next and last update times", _mk.next_slot(_mks, datetime(2026, 12, 1, 9, 0, tzinfo=_CT)).strftime("%H:%M") == "12:00" and _mk.last_slot(_mks, datetime(2026, 12, 1, 7, 0, tzinfo=_CT)).strftime("%d %H:%M") == "30 15:30")
+class _C: pass
+_cache = _C(); _cache.data = {"items": [{"symbol": "AAPL", "given_name": ""}, {"symbol": "ZC=F", "given_name": "Corn"}], "missing": []}; _cache.fetched_at = datetime(2026, 12, 1, 12, 5, tzinfo=_CT).timestamp()
+_real_last = _mk.last_slot
+_mk.last_slot = lambda st, now=None: datetime(2026, 12, 1, 12, 0, tzinfo=_CT)
+_reuse = _mk._reusable(_cache, _mk.symbols(_mks), _mks)
+_mks.cfg["markets"]["symbols"].append({"symbol": "GC=F"})
+_changed = _mk._reusable(_cache, _mk.symbols(_mks), _mks)
+_mk.last_slot = lambda st, now=None: datetime(2026, 12, 1, 15, 30, tzinfo=_CT)
+_mks.cfg["markets"]["symbols"].pop()
+_older = _mk._reusable(_cache, _mk.symbols(_mks), _mks)
+_mk.last_slot = _real_last
+check("markets: a restart reuses a current snapshot, but not after the list changes or a new update time passes", _reuse and not _changed and not _older)
+
 # ---- spotify + screen schedule ----------------------------------------------------------------
 raw_np = {"is_playing": True, "progress_ms": 30000, "currently_playing_type": "track", "item": {"name": "Song", "duration_ms": 120000, "artists": [{"name": "A"}, {"name": "B"}], "album": {"name": "Album", "images": [{"url": "big"}, {"url": "mid"}, {"url": "small"}]}}}
 npd = spotify.parse_now_playing(raw_np)
