@@ -531,7 +531,7 @@ body.show-cursor .corner-buttons .corner-row .corner, body.show-cursor .corner-b
    Pages (Settings → Pages): the board cycles through layouts of the same panels. "home" is the
    grid above; every other page turns the clock into a bar across the top and keeps the ticker.
    ============================================================================================= */
-.scorespage, .newspage, .marketspage, .camerapage { display: none; }
+.scorespage, .newspage, .marketspage { display: none; }
 body.pg .board { grid-template-rows: 7.6rem 1fr 4.5rem; }
 body.pg.no-news .board { grid-template-rows: 7.6rem 1fr; }
 body.pg .panel { display: none; }
@@ -655,7 +655,7 @@ body.page-photos .photo-caption { font-size: 1.4rem; }
 body.pg:not(.page-photos) .photo { display: block; grid-column: 1 / 13; grid-row: 2; align-self: start; height: 0; padding: 0; border: 0; background: none; overflow: visible; z-index: 7; }
 body.pg:not(.page-photos) .photo > :not(#alert-banner) { display: none; }
 body.pg:not(.page-photos) .photo .alert { border-radius: 1rem 1rem 0 0; }
-body.pg.has-alert:not(.page-photos) :is(.weather, .calendar, .todo, .scorespage, .newspage, .marketspage, .camerapage) { padding-top: 4.6rem; }
+body.pg.has-alert:not(.page-photos) :is(.weather, .calendar, .todo, .scorespage, .newspage, .marketspage) { padding-top: 4.6rem; }
 /* family page: the week on the left, to-do / packages / notes on the right */
 body.page-family:not(.no-calendar) .calendar { display: block; grid-column: 1 / 7; grid-row: 2; }
 body.page-family:not(.no-todo) .todo { display: block; grid-column: 7 / 13; grid-row: 2; }
@@ -776,9 +776,14 @@ body.page-markets .marketspage { display: flex; flex-direction: column; grid-col
 .mk-news .ago { color: var(--muted); margin-left: 0.45rem; }
 
 /* ---------- Cameras page and pop-up ---------- */
-body.page-cameras .camerapage { display: flex; flex-direction: column; grid-column: 1 / 13; grid-row: 2; gap: 0.8rem; }
-.cam-top { display: flex; align-items: baseline; gap: 1rem; }
+.cam-wall { position: fixed; inset: 0; z-index: 950; background: #0b0f14; display: flex; flex-direction: column; gap: 0.8rem; padding: 1.2rem 1.6rem; }
+.cam-top { display: flex; align-items: center; gap: 1rem; }
 .cam-top h2 { margin: 0; }
+.cam-hint { margin-left: auto; color: var(--muted); font-size: 0.95rem; }
+.cam-close { background: rgba(255,255,255,0.08); color: var(--text); border: 1px solid var(--panel-edge); border-radius: 0.6rem; padding: 0.5rem 1.2rem; font: inherit; font-size: 1.05rem; cursor: pointer; }
+.cam-close:hover { background: rgba(255,255,255,0.16); }
+.cam-tile { cursor: pointer; }
+.cam-grid.focused .cam-tile:not(.focus) { display: none; }
 .cam-note { color: var(--warn); font-size: 1rem; }
 .cam-grid { flex: 1; min-height: 0; display: grid; grid-auto-rows: minmax(0, 1fr); gap: 0.8rem; }
 .cam-tile { position: relative; min-height: 0; overflow: hidden; border-radius: 0.8rem; background: #000; border: 1px solid var(--panel-edge); }

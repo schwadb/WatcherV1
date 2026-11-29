@@ -207,7 +207,7 @@
 
     <div class="card" id="cameras-card">
       <h2>Cameras</h2>
-      <p class="muted">Reolink cameras on the TV: a Cameras page in the rotation, and when a battery camera wakes up (its motion sensor fired) it pops up full-screen. Cameras that only work in the Reolink app (Argus, E1) are reached through Neolink.NET, a free open-source bridge built on the dashboard computer. Video stays in your home: the cameras can't be seen through remote access.</p>
+      <p class="muted">Reolink cameras on the TV, behind a Cameras button in the TV's ☰ menu (or the K key): it opens a wall of your cameras and closes with Close or Escape; nothing streams while it is closed. Tap a camera to enlarge it; tapping a battery camera wakes it for a minute of live video. Optionally a battery camera can pop up full-screen when it wakes up by itself (motion). Cameras that only work in the Reolink app (Argus, E1) are reached through Neolink.NET, a free open-source bridge built on the dashboard computer. Video stays in your home: the cameras can't be seen through remote access.</p>
       <p class="status" id="cam-status">Checking…</p>
       <div class="row">
         <button type="button" id="cam-install">Install the camera bridge</button>
@@ -290,7 +290,6 @@
         <label class="check"><input type="checkbox" value="sports"> Sports: today's scoreboard</label>
         <label class="check"><input type="checkbox" value="news"> News: headline cards with pictures and live video</label>
         <label class="check"><input type="checkbox" value="markets"> Markets: your stocks, commodities and crypto (stays until every symbol has been shown)</label>
-        <label class="check"><input type="checkbox" value="cameras"> Cameras: your Reolink cameras (Settings → Cameras)</label>
       </div>
       <p class="muted">On the TV a keyboard's ← → flips pages, P pauses the cycling, and a swipe on a touch screen flips too.</p>
       <div class="row end"><button type="submit">Save</button></div>
@@ -342,7 +341,7 @@
       <h3>News page</h3>
       <p class="muted">The News page (Settings → Pages) shows headline cards with pictures and, if you like, a live news channel playing muted beside them. If your channel isn't streaming or won't play, the next live one in this list is used.</p>
       <div class="row two">
-        <label>Live video <select name="news.video"><option value="off">Off (cards only)</option><option value="abc">ABC News Live</option><option value="nbc">NBC News NOW</option><option value="cbs">CBS News 24/7</option><option value="livenow">LiveNOW from FOX</option><option value="sky">Sky News</option><option value="bloomberg">Bloomberg TV</option><option value="aljazeera">Al Jazeera English</option><option value="dw">DW News</option><option value="france24">FRANCE 24 English</option><option value="ncn">News Channel Nebraska (when it's live)</option></select></label>
+        <label>Live video <select name="news.video"><option value="off">Off (cards only)</option><option value="abc">ABC News Live</option><option value="nbc">NBC News NOW</option><option value="cbs">CBS News 24/7</option><option value="livenow">LiveNOW from FOX</option><option value="sky">Sky News</option><option value="bloomberg">Bloomberg TV</option><option value="aljazeera">Al Jazeera English</option><option value="dw">DW News</option><option value="france24">FRANCE 24 English</option><option value="ncn">News Channel Nebraska (when it's live)</option><option value="ncnsports">NCN Sports Now (during games)</option></select></label>
         <label class="check"><input name="news.page_images" type="checkbox"> Fetch a picture for headlines whose feed has none</label>
       </div>
       <h3>Your feeds</h3>

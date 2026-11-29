@@ -269,7 +269,7 @@ _sec, _pw, _errs = _cam.validate({"list": [
     {"name": "Front yard", "kind": "battery", "uid": "95270000abcdefgh", "password": ""},
     {"name": "Kitchen", "kind": "wired", "address": "192.168.1.60", "password": "kitchen12", "popup": True},
 ], "popup_seconds": 45}, _cs)
-check("cameras: valid list keeps a saved password, upper-cases the UID, battery pops up by default", not _errs and _pw == {"front-yard": "oldpass1", "kitchen": "kitchen12"} and _sec["list"][0]["uid"] == "95270000ABCDEFGH" and _sec["list"][0]["popup"] and _sec["list"][1]["popup"] and _sec["popup_seconds"] == 45)
+check("cameras: valid list keeps a saved password, upper-cases the UID, pop-up only when asked for", not _errs and _pw == {"front-yard": "oldpass1", "kitchen": "kitchen12"} and _sec["list"][0]["uid"] == "95270000ABCDEFGH" and not _sec["list"][0]["popup"] and _sec["list"][1]["popup"] and _sec["popup_seconds"] == 45)
 _, _, _errs2 = _cam.validate({"list": [{"name": "A", "kind": "battery", "password": "x"}, {"name": "a", "kind": "wired", "address": "10.0.0.5", "password": "goodpass"}, {"name": "B", "kind": "wired", "uid": "95270000ABCDEFGH", "password": "goodpass"}]}, {})
 check("cameras: errors for a missing UID, a short password, a duplicate name and a wired camera without an IP", any("UID" in e for e in _errs2) and any("6 to 31" in e for e in _errs2) and any("share a name" in e for e in _errs2) and any("IP address" in e for e in _errs2))
 _cst = load_settings(); _cst.cfg["cameras"] = {"list": _sec["list"]}

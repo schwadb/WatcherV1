@@ -659,7 +659,7 @@
       <input class="address" placeholder="IP address, e.g. 192.168.1.60" value="${esc(c.address || "")}" inputmode="decimal">
       <input class="username" placeholder="Username" value="${esc(c.username || "admin")}" autocapitalize="off">
       <input class="password" type="password" placeholder="${c.password_set ? "Password saved (type to change)" : "Camera password"}" autocomplete="new-password">
-      <label class="check"><input class="popup" type="checkbox"${c.popup !== false && (c.kind || "battery") === "battery" || c.popup ? " checked" : ""}> Pop up full-screen when it wakes up</label>`;
+      <label class="check"><input class="popup" type="checkbox"${c.popup ? " checked" : ""}> Pop up full-screen when it detects motion (battery cameras)</label>`;
     const kind = div.querySelector(".kind");
     kind.value = c.kind || "battery";
     const sync = () => { const b = kind.value === "battery"; div.classList.toggle("battery", b); div.classList.toggle("wired", !b); };

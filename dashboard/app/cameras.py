@@ -91,7 +91,7 @@ def camera_list(settings: Settings) -> list[dict[str, Any]]:
         if isinstance(row, dict) and row.get("name"):
             out.append({"slug": slug(str(row["name"])), "name": str(row["name"]), "kind": row.get("kind") if row.get("kind") in KINDS else "wired",
                         "address": str(row.get("address") or ""), "uid": str(row.get("uid") or ""), "username": str(row.get("username") or "admin"),
-                        "popup": bool(row.get("popup", row.get("kind") == "battery"))})
+                        "popup": bool(row.get("popup", False))})
     return out[:MAX_CAMERAS]
 
 
@@ -163,7 +163,7 @@ def validate(body: dict[str, Any], existing_secrets: dict[str, str]) -> tuple[di
             secrets[s] = existing_secrets[s]
         else:
             errors.append(f"{label}: enter the camera's password (the one you use in the Reolink app)")
-        rows.append({"name": name, "kind": kind, "address": address, "uid": uid, "username": username[:32], "popup": bool(r.get("popup", kind == "battery"))})
+        rows.append({"name": name, "kind": kind, "address": address, "uid": uid, "username": username[:32], "popup": bool(r.get("popup", False))})
     try:
         secs = int(body.get("popup_seconds") or 30)
     except (TypeError, ValueError):

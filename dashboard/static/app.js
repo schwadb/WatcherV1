@@ -1357,7 +1357,9 @@
       return new Promise((res) => c.toBlob(res, "image/jpeg", 0.8));
     }
   }
-  const cams = { status: null, tiles: new Map(), players: new Map(), liveUntil: {}, seenWake: {}, popup: null, loadedAt: Date.now() / 1000 };
+  const cams = { status: null, tiles: new Map(), players: new Map(), liveUntil: {}, viewUntil: {}, seenWake: {}, mainBroken: {}, popup: null, wallOpen: false, focus: null, idle: null, loadedAt: Date.now() / 1000 };
+  const CAM_VIEW_MS = 60000;          // tapping a battery camera wakes it for a minute of live video
+  const CAM_WALL_IDLE_MS = 10 * 60000; // the wall closes itself after 10 minutes without a tap
   const camLocal = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
   const camUrl = (slug, stream) => `ws://127.0.0.1:${(cams.status || {}).ws_port || 8655}/api/stream?path=/${encodeURIComponent(slug)}/${stream}`;
   async function camSaveStill(slug, player) {
@@ -1373,30 +1375,42 @@
     t = document.createElement("div");
     t.className = "cam-tile"; t.dataset.slug = c.slug;
     t.innerHTML = `<img class="cam-still" alt=""><video class="cam-video" muted playsinline></video><div class="cam-bar"><b class="cam-name"></b><span class="cam-state"></span><span class="cam-batt"></span></div>`;
+    t.addEventListener("click", () => camFocus(c.slug));
     cams.tiles.set(c.slug, t);
     return t;
   }
+  // Video runs only while the wall is open: plugged-in cameras live, battery cameras while they're
+  // awake by themselves (motion) or for a minute after a tap.
   function camWantsLive(c) {
-    if (!camLocal || pages.current !== "cameras" || document.body.classList.contains("overlay-open") || document.body.classList.contains("screen-off")) return false;
+    if (!camLocal || !cams.wallOpen || cams.popup || document.body.classList.contains("screen-off")) return false;
+    if (cams.focus && cams.focus !== c.slug) return false;
     if (c.kind === "wired") return c.online;
-    return c.awake && (cams.liveUntil[c.slug] || 0) > Date.now();
+    const now = Date.now();
+    return (c.awake && (cams.liveUntil[c.slug] || 0) > now) || (cams.viewUntil[c.slug] || 0) > now;
   }
+  function camStream(c) { return cams.focus === c.slug && !cams.mainBroken[c.slug] ? "mainStream" : "subStream"; }
   function camApply() {
     const st = cams.status;
     if (!st) return;
     for (const c of st.cameras) {
       const t = cams.tiles.get(c.slug);
       if (!t) continue;
-      const want = camWantsLive(c);
+      const want = camWantsLive(c), stream = camStream(c);
       let p = cams.players.get(c.slug);
+      if (p && (!want || p.stream !== stream)) {
+        cams.players.delete(c.slug);
+        const old = p; p = null;
+        if (c.kind === "battery") camSaveStill(c.slug, old).finally(() => old.stop()); else old.stop();
+        t.dataset.live = "stopped";
+      }
       if (want && !p) {
-        p = new CamPlayer(t.querySelector(".cam-video"), camUrl(c.slug, "subStream"), (s) => { t.dataset.live = s; camLabel(c.slug); });
+        p = new CamPlayer(t.querySelector(".cam-video"), camUrl(c.slug, stream), (s) => {
+          if (s === "unsupported" && stream === "mainStream") { cams.mainBroken[c.slug] = true; setTimeout(camApply, 0); return; }  // H.265: the sub stream instead
+          t.dataset.live = s; camLabel(c.slug);
+        });
+        p.stream = stream;
         cams.players.set(c.slug, p);
         p.start();
-      } else if (!want && p) {
-        cams.players.delete(c.slug);
-        if (c.kind === "battery") camSaveStill(c.slug, p).finally(() => p.stop()); else p.stop();
-        t.dataset.live = "stopped";
       }
       camLabel(c.slug);
     }
@@ -1411,40 +1425,83 @@
     if (c.still_at && img.dataset.at !== String(c.still_at)) { img.src = `/api/cameras/${encodeURIComponent(slug)}/still.jpg?t=${Math.round(c.still_at)}`; img.dataset.at = String(c.still_at); }
     if (!c.still_at && !img.getAttribute("src")) img.src = `/api/cameras/${encodeURIComponent(slug)}/still.jpg`;
     t.querySelector(".cam-name").textContent = c.name;
+    const viewing = (cams.viewUntil[slug] || 0) > Date.now();
     let state;
     if (live) state = '<i class="cam-dot"></i>LIVE';
-    else if (t.dataset.live === "starting" || t.dataset.live === "reconnecting") state = "Connecting…";
+    else if (t.dataset.live === "starting" || t.dataset.live === "reconnecting") state = c.kind === "battery" && !c.awake ? "Waking the camera…" : "Connecting…";
     else if (t.dataset.live === "unsupported") state = "This browser can't play this camera's video";
-    else if (c.kind === "battery" && !c.awake) state = `Asleep${c.still_at ? ` · picture from ${escapeHTML(camAgo(c.still_at))}` : ""}`;
-    else if (!c.online) state = "Offline";
+    else if (c.kind === "battery" && !c.awake && !viewing) state = `Asleep${c.still_at ? ` · picture from ${escapeHTML(camAgo(c.still_at))}` : ""} · tap for live`;
+    else if (!c.online && c.kind === "wired") state = "Offline";
     else if (!camLocal) state = "Live video plays on the TV";
-    else state = c.kind === "battery" ? "Awake" : "";
+    else state = "";
     t.querySelector(".cam-state").innerHTML = state;
     const b = c.battery;
     t.querySelector(".cam-batt").textContent = b && b.percent != null ? `${b.charging ? "⚡" : "🔋"} ${b.percent}%` : "";
-    t.classList.toggle("asleep", c.kind === "battery" && !c.awake);
+    t.classList.toggle("asleep", c.kind === "battery" && !c.awake && !live);
+  }
+  function camLayout() {
+    const st = cams.status, grid = $("cam-grid");
+    if (!st) return;
+    const n = cams.focus ? 1 : st.cameras.length;
+    grid.style.gridTemplateColumns = `repeat(${n <= 1 ? 1 : n <= 4 ? 2 : n <= 6 ? 3 : 4}, 1fr)`;
+    grid.classList.toggle("focused", !!cams.focus);
+    for (const [slug, t] of cams.tiles) t.classList.toggle("focus", slug === cams.focus);
   }
   function renderCameras(st) {
     cams.status = st;
     const grid = $("cam-grid");
-    const n = st.cameras.length;
-    grid.style.gridTemplateColumns = `repeat(${n <= 1 ? 1 : n <= 4 ? 2 : n <= 6 ? 3 : 4}, 1fr)`;
     const want = st.cameras.map((c) => camTile(c));
     if (want.length !== grid.children.length || want.some((t, i) => grid.children[i] !== t)) grid.replaceChildren(...want);
     $("cam-note").textContent = !st.installed ? "The camera bridge isn't installed yet (Settings → Cameras)" : !st.bridge_ok ? "Waiting for the camera bridge…" : "";
     for (const c of st.cameras) {
-      // A battery camera that just woke up: stream it for the pop-up time, and pop it up if wanted.
+      // A battery camera that just woke up by itself: show it live for the pop-up time (in the wall if
+      // it's open), and pop it up full-screen only if that camera is set to.
       if (c.kind === "battery" && c.woke_at && c.woke_at > (cams.seenWake[c.slug] || cams.loadedAt - 5)) {
         cams.seenWake[c.slug] = c.woke_at;
         cams.liveUntil[c.slug] = Date.now() + st.popup_seconds * 1000;
-        if (c.popup) camPopupOpen(c, "motion");
+        if (c.popup && !cams.wallOpen) camPopupOpen(c, "motion");
       }
     }
+    camLayout();
     camApply();
+  }
+  function camFocus(slug) {
+    const c = cams.status && cams.status.cameras.find((x) => x.slug === slug);
+    if (!c) return;
+    camTouch();
+    if (cams.focus === slug) { cams.focus = null; }
+    else {
+      cams.focus = slug;
+      if (c.kind === "battery") cams.viewUntil[slug] = Date.now() + CAM_VIEW_MS;  // wake it for a minute
+    }
+    camLayout();
+    camApply();
+  }
+  function camTouch() {
+    clearTimeout(cams.idle);
+    cams.idle = setTimeout(camWallClose, CAM_WALL_IDLE_MS);
+  }
+  function camWallOpen() {
+    if (cams.popup) camPopupClose();
+    $("corner-buttons").classList.remove("open");
+    cams.wallOpen = true; cams.focus = null;
+    $("cam-wall").classList.remove("hidden");
+    updateOverlayClass();
+    camTouch();
+    camLayout();
+    camApply();
+  }
+  function camWallClose() {
+    if (!cams.wallOpen) return;
+    clearTimeout(cams.idle);
+    cams.wallOpen = false; cams.focus = null; cams.viewUntil = {};
+    camApply();  // stops every stream (battery cameras keep their last frame)
+    $("cam-wall").classList.add("hidden");
+    updateOverlayClass();
   }
   function camPopupOpen(c, why) {
     if (!camLocal || document.body.classList.contains("screen-off")) return;
-    if (cams.popup && cams.popup.slug !== c.slug) return;  // one at a time; the other shows on the Cameras page
+    if (cams.popup && cams.popup.slug !== c.slug) return;  // one at a time
     const secs = (cams.status || {}).popup_seconds || 30;
     if (cams.popup) { cams.popup.until = Date.now() + secs * 1000; return; }
     const v = $("cam-full-video");
@@ -1483,6 +1540,9 @@
     camApply();
   }
   function startCameras() {
+    $("cams-btn").classList.remove("hidden");
+    $("cams-btn").addEventListener("click", camWallOpen);
+    $("cam-wall-close").addEventListener("click", (e) => { e.stopPropagation(); camWallClose(); });
     $("cam-full").addEventListener("click", camPopupClose);
     const tick = async () => {
       try { renderCameras(await getJSON("/api/cameras/status")); } catch (err) { /* the next tick tries again */ }
@@ -1492,7 +1552,7 @@
   }
 
   // ---------- pages: the board cycles through layouts (Settings → Pages) ------------------------
-  const PAGE_KEYS = ["home", "weather", "photos", "family", "sports", "news", "markets", "cameras"];
+  const PAGE_KEYS = ["home", "weather", "photos", "family", "sports", "news", "markets"];
   const pages = { list: ["home"], index: 0, current: "home", timer: null, paused: false, scoresTimer: null, newsTimer: null, newsOffset: 0 };
   function pageList() {
     const wanted = (cfg("pages.list", PAGE_KEYS) || []).map(String);
@@ -1502,7 +1562,6 @@
       if (k === "family") return cfg("panels.calendar", true) !== false || cfg("panels.todo", true) !== false;
       if (k === "news") return cfg("panels.news", true) !== false;
       if (k === "markets") return Number(cfg("markets.count", 0)) > 0;
-      if (k === "cameras") return Number(cfg("cameras.count", 0)) > 0;
       return true;
     };
     return ["home", ...PAGE_KEYS.filter((k) => k !== "home" && wanted.includes(k) && ok(k))];
@@ -1531,7 +1590,6 @@
     if (key === "weather") wxStart();
     if (prev === "markets" && key !== "markets") mkStop();
     if (key === "markets") mkStart();
-    if (prev === "cameras" || key === "cameras") camApply();
   }
   function showPage(index) {
     const key = pages.list[(index + pages.list.length) % pages.list.length];
@@ -1828,7 +1886,7 @@
   // The corner row is collapsed into one menu button. Click/tap it to open the row and click again to close it;
   // it also closes on Escape or when a full-screen panel opens, and the whole bar is hidden while one is open.
   function updateOverlayClass() {
-    const open = ["chron-full", "globe-full", "music-full", "scores-full", "takeover", "cam-full"].some((id) => { const el = $(id); return el && !el.classList.contains("hidden"); });
+    const open = ["chron-full", "globe-full", "music-full", "scores-full", "takeover", "cam-full", "cam-wall"].some((id) => { const el = $(id); return el && !el.classList.contains("hidden"); });
     document.body.classList.toggle("overlay-open", open);
     if (open) $("corner-buttons").classList.remove("open");
     if (!open && pages.list && pages.list.length > 1) schedulePage();  // a fresh full turn once the panel closes
@@ -1854,13 +1912,14 @@
       if ((e.key === "v" || e.key === "V") && cfg("globe.enabled", false)) globeToggle();
       if ((e.key === "m" || e.key === "M") && cfg("now_playing.provider", "off") === "spotify") musicToggle();
       if (e.key === "g" || e.key === "G") scoresToggle();
+      if ((e.key === "k" || e.key === "K") && Number(cfg("cameras.count", 0)) > 0) { if (cams.wallOpen) camWallClose(); else camWallOpen(); }
       if (scores.open && (e.key === "ArrowRight" || e.key === "ArrowLeft")) { e.preventDefault(); scoresStep(e.key === "ArrowRight" ? 1 : -1); }
       else if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && !document.body.classList.contains("overlay-open") && pages.list.length > 1) { e.preventDefault(); flipPage(e.key === "ArrowRight" ? 1 : -1); }
       else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && pages.current === "weather" && !document.body.classList.contains("overlay-open")) { e.preventDefault(); wxShow(wxStep(e.key === "ArrowDown" ? 1 : -1)); wxSchedule(); }
       else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && pages.current === "markets" && !document.body.classList.contains("overlay-open")) { e.preventDefault(); mkShow(mk.index + (e.key === "ArrowDown" ? 1 : -1)); mkSchedule(); }
       if ((e.key === "p" || e.key === "P") && pages.list.length > 1) { pages.paused = !pages.paused; schedulePage(); notice(pages.paused ? "Page cycling paused (P to resume)" : "Page cycling resumed", 4000); }
       if (e.key === " " && music.open) { e.preventDefault(); musicAction("toggle"); }
-      if (e.key === "Escape") { $("corner-buttons").classList.remove("open"); if (scores.open) scoresToggle(); if (music.open) musicToggle(); if (chron.full) chronToggleFull(); if (globe.open) globeToggle(); if (takeover.shown) dismissTakeover(true); if (cams.popup) camPopupClose(); }
+      if (e.key === "Escape") { $("corner-buttons").classList.remove("open"); if (scores.open) scoresToggle(); if (music.open) musicToggle(); if (chron.full) chronToggleFull(); if (globe.open) globeToggle(); if (takeover.shown) dismissTakeover(true); if (cams.popup) camPopupClose(); else if (cams.wallOpen) camWallClose(); }
     });
     $("desktop-btn").addEventListener("click", switchToDesktop);
     $("takeover-dismiss").addEventListener("click", () => dismissTakeover(true));

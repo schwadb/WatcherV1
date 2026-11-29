@@ -117,10 +117,6 @@
     <span class="badge" id="badge-radar"></span>
   </section>
 
-  <section class="panel camerapage" data-page="cameras">
-    <div class="cam-top"><h2>Cameras</h2><span class="cam-note" id="cam-note"></span></div>
-    <div class="cam-grid" id="cam-grid"></div>
-  </section>
   <section class="panel marketspage" data-page="markets">
     <div class="mk-top"><h2>Markets</h2><span class="mk-when" id="mk-when"></span><span class="badge" id="badge-markets"></span><span class="mk-where" id="mk-where"></span></div>
     <div class="mk-screens" id="mk-screens"><div class="muted hint">Loading…</div></div>
@@ -153,6 +149,10 @@
     <button type="button" class="takeover-dismiss" id="takeover-dismiss">Dismiss</button>
   </div>
   <div class="takeover-map"><div id="takeover-map"></div><div class="radar-time" id="takeover-time"></div></div>
+</div>
+<div id="cam-wall" class="cam-wall hidden" role="dialog" aria-label="Cameras">
+  <div class="cam-top"><h2>Cameras</h2><span class="cam-note" id="cam-note"></span><span class="cam-hint">Tap a camera to enlarge it</span><button type="button" class="cam-close" id="cam-wall-close">Close</button></div>
+  <div class="cam-grid" id="cam-grid"></div>
 </div>
 <div id="cam-full" class="cam-full hidden" role="dialog" aria-label="Camera">
   <video id="cam-full-video" muted playsinline></video>
@@ -199,10 +199,11 @@
     <button id="music-btn" class="corner hidden" type="button" title="Music (M)">&#9835; Music</button>
     <button id="chron-btn" class="corner hidden" type="button" title="ChronAlert map (C)">&#127758; Map</button>
     <button id="globe-btn" class="corner hidden" type="button" title="God's Eye View globe (V)">&#128752; Globe</button>
+    <button id="cams-btn" class="corner hidden" type="button" title="Cameras (K)">&#128247; Cameras</button>
     <button id="desktop-btn" class="corner" type="button" title="Use this computer as a computer (D)">&#128421; Desktop</button>
     <a id="gear" class="corner" href="/manage?kiosk=1" title="Settings (S)">&#9881; Settings</a>
   </div>
-  <button id="corner-menu" class="corner corner-menu" type="button" title="Menu: Scores, Music, Map, Globe, Desktop, Settings" aria-label="Menu">&#9776;</button>
+  <button id="corner-menu" class="corner corner-menu" type="button" title="Menu: Scores, Music, Map, Globe, Cameras, Desktop, Settings" aria-label="Menu">&#9776;</button>
 </div>
 <script src="/static/vendor/leaflet/leaflet.js"></script>
 <script src="/static/icons.js"></script>

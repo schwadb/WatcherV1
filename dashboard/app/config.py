@@ -51,7 +51,7 @@ DEFAULTS: dict[str, Any] = {
     "countdowns": [],
     "sports": {"refresh_minutes": 10, "rotate_seconds": 12, "teams": []},
     "news": {"refresh_minutes": 10, "max_headlines": 40, "feeds": [], "quotes": True, "quote_every": 4, "page_images": True, "video": "abc"},
-    "pages": {"cycle": True, "seconds": 60, "list": ["home", "weather", "photos", "family", "sports", "news", "markets", "cameras"]},
+    "pages": {"cycle": True, "seconds": 60, "list": ["home", "weather", "photos", "family", "sports", "news", "markets"]},
     "cameras": {"list": [], "popup_seconds": 30},  # Reolink cameras via the Neolink.NET bridge (Settings → Cameras); passwords in data/camera_secrets.json
     "markets": {  # the Markets page (Settings → Markets page); snapshots from Yahoo Finance at these local times
         "symbols": [{"symbol": "^GSPC", "name": "S&P 500"}, {"symbol": "^DJI", "name": "Dow Jones"}, {"symbol": "^IXIC", "name": "Nasdaq"},

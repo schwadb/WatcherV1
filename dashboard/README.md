@@ -285,7 +285,6 @@ Settings → Pages. The TV flips through full-screen pages with a soft crossfade
 on every page; Home is the normal layout and is always first.
 
 - **Markets**: your stocks, commodities and crypto; see [Markets page](#markets-page).
-- **Cameras**: your Reolink cameras; see [Cameras (Reolink)](#cameras-reolink).
 - **Weather**: a large radar on the right; on the left, three panels take turns
   every 20 seconds with a left-to-right wipe (Today → 10-Day → Details):
   - **Today**: current conditions, today's outlook, the sun arc and "rain starts
@@ -309,10 +308,11 @@ on every page; Home is the normal layout and is always first.
   rotating every 20 seconds, and a live news channel playing muted beside them.
   Settings → News feeds → News page picks the channel: ABC News Live, NBC News NOW,
   CBS News 24/7, LiveNOW from FOX, Sky News, Bloomberg TV, Al Jazeera English,
-  DW News, FRANCE 24 English or **News Channel Nebraska** (or Off). News Channel
-  Nebraska is live on YouTube only now and then (its headline news, weather and
-  sports shows, the State Fair, election night…); the rest of the time the next live
-  channel plays and the label under the video says so. The dashboard looks up which video each
+  DW News, FRANCE 24 English, **News Channel Nebraska** or **NCN Sports Now** (or Off).
+  The two NCN channels are live on YouTube only now and then (NCN's headline news,
+  weather and sports shows, the State Fair, election night…; NCN Sports Now during
+  high school games); the rest of the time the next live channel plays and the label
+  under the video says so. The dashboard looks up which video each
   channel has live right now; if your channel isn't streaming, or its video won't
   play within 30 seconds, the next live channel in that list takes over. If none
   play, the box says so and tries again five minutes later.
@@ -339,13 +339,16 @@ camera support is marked beta.
    the camera → ⚙ → Device info). For a **plugged-in camera (E1)** enter its **IP
    address** (same screen, network info; give it a fixed address in your router so it
    doesn't change). Username is usually `admin`; the password is the camera's own.
-3. Tick **Cameras** in Settings → Pages.
+3. On the TV, open the ☰ menu → **Cameras** (or press K).
 
-On the TV the Cameras page shows every camera. Plugged-in cameras play live. Battery
-cameras show the last picture they took and their charge, and are **only streamed while
-they are awake**, so the dashboard never keeps them from sleeping. When a battery camera
-wakes up (its motion sensor fired) it **pops up full-screen** for 30 seconds (adjustable;
-Escape or a click closes it), and keeps playing in its tile for the rest of that time.
+The cameras open on demand in a full-screen wall; **nothing streams while it is closed**
+(Close or Escape, and it closes itself after 10 minutes untouched). Plugged-in cameras
+play live. Battery cameras show the last picture they took and their charge, and are
+streamed only while they're awake: **tap one to wake it** for a minute of live video.
+Tapping any camera enlarges it (full quality); tap again to go back to all of them.
+
+Optional: tick "Pop up full-screen when it detects motion" on a battery camera and it
+fills the screen for 30 seconds (adjustable) whenever it wakes up by itself. Off by default.
 
 Privacy: the bridge listens only on the dashboard computer itself (127.0.0.1), camera
 passwords are kept in `data/camera_secrets.json` and the bridge's own config (both

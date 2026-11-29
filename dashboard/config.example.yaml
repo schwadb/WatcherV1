@@ -95,12 +95,12 @@ sports:
 pages:                        # the TV cycles through full-screen pages (Settings → Pages)
   cycle: true
   seconds: 60                 # per page, 15–600 (the Markets page stays until every symbol has been shown)
-  list: [home, weather, photos, family, sports, news, markets, cameras]
+  list: [home, weather, photos, family, sports, news, markets]
 
 cameras:                      # Reolink cameras via the Neolink.NET bridge (Settings → Cameras); passwords are NOT kept here
-  list: []                    # e.g. {name: "Front yard", kind: battery, uid: "95270000ABCDEFGH", username: admin, popup: true}
+  list: []                    # e.g. {name: "Front yard", kind: battery, uid: "95270000ABCDEFGH", username: admin, popup: false}
                               #      {name: "Kitchen", kind: wired, address: "192.168.1.60", username: admin, popup: false}
-  popup_seconds: 30           # how long a camera that woke up stays full-screen
+  popup_seconds: 30           # how long a camera with popup: true stays full-screen after it wakes (motion)
 
 markets:                      # the Markets page (Settings → Markets page); free data from Yahoo Finance, no key
   symbols:                    # up to 50: stocks (DE), ETFs (SPY), indexes (^GSPC), futures (ZC=F), crypto (BTC-USD)
