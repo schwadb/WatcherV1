@@ -72,3 +72,11 @@ countdowns, photo slideshow, shared to-do list, Spotify now playing, a night-tim
 screen schedule, clock, and a news ticker, all managed from a settings page on your phone), built as a replacement
 for a paid DAKboard subscription. See [dashboard/README.md](dashboard/README.md) for the
 step-by-step Pi setup.
+
+## Also in this repo: SentinelBot Hybrid Scanner
+
+[`scanner/`](scanner/) is a sub-second stock scanner for SentinelBot on a Mac mini:
+a replay feed, an in-memory engine with six signals and per-hop latency, a live Alpaca
+stream client, movers-based discovery of the best 30 symbols, a live dashboard,
+Telegram alerts, a SQLite log and a paper-mode soak scorecard. Alerts only; it cannot
+place orders. See [scanner/README.md](scanner/README.md).
