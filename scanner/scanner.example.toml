@@ -1,0 +1,47 @@
+# SentinelBot scanner settings. Copy to scanner.toml and change what you need.
+# Secrets (API keys, tokens) do NOT go here: put them in .env (see .env.example).
+
+[stream]
+feed = "iex"            # "iex" = free (Stage 1) | "sip" = $99 Algo Trader Plus (Stage 2) | "test" = Alpaca test stream
+universe = "shortlist"  # "shortlist" = best 30 (Stage 1) | "all" = every symbol (Stage 2, needs feed = "sip")
+max_symbols = 30        # the free feed allows 30
+statuses = true         # halts and resumes
+queue_size = 100000
+
+[discovery]
+poll_seconds = 10       # movers + most-actives every 10 s (12 of your 200 calls/minute)
+hold_minutes = 10       # a symbol stays at least this long, so the list does not flicker
+min_price = 2.0
+max_price = 1000.0
+always_watch = []       # e.g. ["SPY", "QQQ"] - always streamed
+tradingview = true      # used only if tradingview-screener is installed
+baseline_days = 10      # days of history for the usual-volume baseline
+
+[rules]
+regular_hours_only = true
+hod_warmup_minutes = 5
+spike_multiple = 5.0    # volume in the last 60 s vs the usual 60 s for that time of day
+spike_min_volume = 2000
+gap_pct = 4.0
+change_from_open_step_pct = 5.0
+vwap_band_pct = 0.15
+
+[alerts]
+cooldown_seconds = 300  # the same signal on the same symbol at most once per 5 minutes
+telegram = true         # needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env
+finnhub_news = true     # needs FINNHUB_API_KEY in .env
+paper_trader_link = false   # leave OFF until you decide to let the paper trader see alerts
+paper_trader_outbox = "data/paper_trader_outbox.jsonl"
+paper_trader_webhook = ""
+
+[health]
+stale_seconds = 30      # no data this long in market hours = warning + signals paused
+degraded_ms = 1000      # queue wait above this = "degraded", alerts labelled late
+calendar = "alpaca"     # "alpaca" | "builtin" | "always-open" (testing only)
+
+[dashboard]
+host = "127.0.0.1"      # use "0.0.0.0" to open it from another device on your home network
+port = 8765
+
+[storage]
+db_path = "data/scanner.sqlite3"
