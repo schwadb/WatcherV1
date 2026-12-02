@@ -2,7 +2,9 @@
 
 Sources: the Art Institute of Chicago, The Metropolitan Museum of Art and the Cleveland Museum
 of Art. Public-domain works only (each API filters them), downloaded once into cache/art/ and
-served locally, so the TV never pulls from a museum on every slide. Refreshed about once a day.
+served locally, so the TV never pulls from a museum on every slide. Refreshed about once a day:
+each refresh picks a random handful from a wider set of each artist's works and adds them to the
+collection, which grows to MAX_WORKS and then swaps its oldest paintings for new ones.
 """
 from __future__ import annotations
 
@@ -33,7 +35,9 @@ DEFAULT_ARTISTS = ["Vincent van Gogh", "Claude Monet", "Johannes Vermeer", "Remb
                    "Mary Cassatt", "J. M. W. Turner", "Winslow Homer", "Grant Wood", "Henri de Toulouse-Lautrec", "Camille Pissarro"]
 CREDIT = "Art Institute of Chicago"
 PER_ARTIST_DEFAULT = 5
-MAX_WORKS = 120
+MAX_WORKS = 240        # paintings kept on disk (about 100-200 MB); the oldest make room for new ones
+NEW_PER_REFRESH = 60   # new paintings downloaded per daily refresh at most
+SEARCH_WIDTH = 40      # results looked at per artist and museum, sampled from at random
 _ID = re.compile(r"^[0-9]{1,9}$")
 
 
@@ -109,16 +113,18 @@ def parse_cma(raw: dict[str, Any], artist: str, limit: int) -> list[dict[str, An
 
 
 async def search_aic(client: httpx.AsyncClient, artist: str, limit: int) -> list[dict[str, Any]]:
-    resp = await client.get(API, params={"q": artist, "query[term][is_public_domain]": "true", "fields": "id,title,artist_title,date_display,image_id", "limit": 12}, headers=HEADERS, timeout=20)
+    resp = await client.get(API, params={"q": artist, "query[term][is_public_domain]": "true", "fields": "id,title,artist_title,date_display,image_id", "limit": SEARCH_WIDTH}, headers=HEADERS, timeout=20)
     resp.raise_for_status()
-    return parse_search(resp.json(), artist, limit)
+    return pick(parse_search(resp.json(), artist, SEARCH_WIDTH), limit)
 
 
 async def search_met(client: httpx.AsyncClient, artist: str, limit: int) -> list[dict[str, Any]]:
     resp = await client.get(MET_SEARCH, params={"q": artist, "hasImages": "true", "isPublicDomain": "true", "artistOrCulture": "true"}, headers=HEADERS, timeout=20)
     resp.raise_for_status()
     out: list[dict[str, Any]] = []
-    for object_id in (resp.json().get("objectIDs") or [])[:14]:
+    ids = list(resp.json().get("objectIDs") or [])[:SEARCH_WIDTH * 3]
+    random.shuffle(ids)  # a different handful each day, not always the same first few
+    for object_id in ids[:14]:
         try:
             obj = await client.get(MET_OBJECT.format(id=int(object_id)), headers=HEADERS, timeout=20)
             obj.raise_for_status()
@@ -133,12 +139,36 @@ async def search_met(client: httpx.AsyncClient, artist: str, limit: int) -> list
 
 
 async def search_cma(client: httpx.AsyncClient, artist: str, limit: int) -> list[dict[str, Any]]:
-    resp = await client.get(CMA_SEARCH, params={"artists": artist, "has_image": 1, "cc0": 1, "type": "Painting", "limit": 12, "fields": "id,title,creators,creation_date,images"}, headers=HEADERS, timeout=20)
+    resp = await client.get(CMA_SEARCH, params={"artists": artist, "has_image": 1, "cc0": 1, "type": "Painting", "limit": SEARCH_WIDTH, "fields": "id,title,creators,creation_date,images"}, headers=HEADERS, timeout=20)
     resp.raise_for_status()
-    return parse_cma(resp.json(), artist, limit)
+    return pick(parse_cma(resp.json(), artist, SEARCH_WIDTH), limit)
 
 
 SEARCHERS = {"aic": search_aic, "met": search_met, "cma": search_cma}
+
+
+def pick(works: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    """A random `limit` of the works found (all of them when there are fewer)."""
+    return random.sample(works, limit) if len(works) > limit else list(works)
+
+
+def merge(found: list[dict[str, Any]], previous: list[dict[str, Any]], wanted_artists: list[str], chosen: list[str],
+          cap: int = MAX_WORKS, new_cap: int = NEW_PER_REFRESH) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(new works to download, earlier works to keep). Earlier works stay while their artist and museum
+    are still chosen; new ones are those not already held; the oldest earlier ones make room past `cap`."""
+    def still_wanted(w: dict[str, Any]) -> bool:
+        return str(w.get("id", "")).split("-")[0] in chosen and any(_by(a, w.get("artist") or "") for a in wanted_artists)
+
+    old = [w for w in previous if still_wanted(w)]
+    have = {w["id"] for w in old}
+    new: list[dict[str, Any]] = []
+    for w in found:
+        if w["id"] not in have:
+            have.add(w["id"])
+            new.append(w)
+    new = new[:new_cap]
+    old.sort(key=lambda w: w.get("added") or 0, reverse=True)
+    return new, old[:max(0, cap - len(new))]
 
 
 def _save(resp_bytes: bytes, dest: Path, max_size: int) -> None:
@@ -158,20 +188,24 @@ async def refresh(client: httpx.AsyncClient, settings: Settings) -> dict[str, An
     folder.mkdir(parents=True, exist_ok=True)
     per_artist = int((settings.cfg.get("photos") or {}).get("art_per_artist", PER_ARTIST_DEFAULT))
     max_size = int(settings.cfg["photos"].get("max_size", 1920))
-    works: list[dict[str, Any]] = []
+    found: list[dict[str, Any]] = []
     errors: list[str] = []
     chosen = sources(settings)
+    wanted = artists(settings)
     share = max(1, -(-per_artist // len(chosen)))  # each museum contributes its share of the per-artist count
-    for name in artists(settings):
+    order = list(wanted)
+    random.shuffle(order)  # if today's download limit is reached, different artists miss out each day
+    for name in order:
         for key in chosen:
             try:
-                works.extend(await SEARCHERS[key](client, name, share))
+                found.extend(await SEARCHERS[key](client, name, share))
             except Exception as exc:  # noqa: BLE001 - one museum or artist failing must not stop the rest
                 errors.append(f"{name} ({key}): {exc}")
-        if len(works) >= MAX_WORKS:
-            break
+    previous = [w for w in _load(settings) if (folder / str(w.get("file") or "-")).exists()]
+    new, old = merge(found, previous, wanted, chosen)
+    now = time.time()
     kept: list[dict[str, Any]] = []
-    for w in works[:MAX_WORKS]:
+    for w in new:
         dest = folder / f"{w['id']}.jpg"
         if not dest.exists():
             try:
@@ -182,15 +216,25 @@ async def refresh(client: httpx.AsyncClient, settings: Settings) -> dict[str, An
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"{w['title'][:30]}: {exc}")
                 continue
-        kept.append({**w, "file": dest.name, "caption": caption_for(w)})
-    wanted = {w["file"] for w in kept}
-    for old in folder.glob("*.jpg"):  # drop works by artists no longer wanted
-        if old.name not in wanted and kept:
-            old.unlink(missing_ok=True)
+        kept.append({**w, "file": dest.name, "caption": caption_for(w), "added": now})
+    kept += old
+    files = {w["file"] for w in kept}
+    for path in folder.glob("*.jpg"):  # drop paintings that left the collection (oldest, or artists no longer wanted)
+        if path.name not in files and kept:
+            path.unlink(missing_ok=True)
     catalog_path(settings).write_text(json.dumps({"fetched_at": time.time(), "works": kept, "errors": errors[:10]}), encoding="utf-8")
     if not kept:
         raise RuntimeError("no paintings could be fetched: " + "; ".join(errors[:3]))
     return {"count": len(kept), "works": kept, "errors": errors}
+
+
+def _load(settings: Settings) -> list[dict[str, Any]]:
+    """The works saved by the last refresh (older catalogues have no "added" time; they count as oldest)."""
+    try:
+        data = json.loads(catalog_path(settings).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [w for w in (data.get("works") or []) if isinstance(w, dict) and w.get("id") and w.get("file")]
 
 
 def catalog(settings: Settings) -> list[dict[str, Any]]:
@@ -208,22 +252,3 @@ def catalog(settings: Settings) -> list[dict[str, Any]]:
     folder = art_dir(settings)
     return [{"id": w["id"], "url": f"/art/{w['file']}", "caption": w["caption"], "credit": w.get("credit") or "Art Institute of Chicago", "art": True} for w in works if (folder / w["file"]).exists()]
 
-
-def interleave(photos: list[dict[str, Any]], paintings: list[dict[str, Any]], every: int) -> list[dict[str, Any]]:
-    """One painting after every `every` photos; paintings alone when there are no photos."""
-    if not paintings:
-        return photos
-    paintings = list(paintings)
-    random.shuffle(paintings)
-    if not photos:
-        return paintings
-    every = max(1, int(every))
-    out: list[dict[str, Any]] = []
-    pi = 0
-    for i, p in enumerate(photos, 1):
-        out.append(p)
-        if i % every == 0:
-            out.append(paintings[pi % len(paintings)]); pi += 1
-    if pi == 0:  # fewer photos than the spacing: still show a painting each time round
-        out.append(paintings[0])
-    return out

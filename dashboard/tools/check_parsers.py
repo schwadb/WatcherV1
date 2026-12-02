@@ -162,8 +162,17 @@ check("news: one quote after every N headlines, attributed", [h["kind"] for h in
 _search = {"data": [{"id": 1, "title": "The Bedroom", "artist_title": "Vincent van Gogh", "date_display": "1889", "image_id": "abc"}, {"id": 2, "title": "No image", "artist_title": "Vincent van Gogh", "image_id": None}, {"id": 3, "title": "Wrong artist", "artist_title": "Someone Else", "image_id": "x"}]}
 _works = _art.parse_search(_search, "Vincent van Gogh", 5)
 check("art: only the artist's works with images are kept, captioned", len(_works) == 1 and _art.caption_for(_works[0]) == "The Bedroom — Vincent van Gogh, 1889")
-_mix = _art.interleave([{"url": f"p{i}"} for i in range(4)], [{"url": "a1", "art": True}, {"url": "a2", "art": True}], 2)
-check("art: one painting after every N photos; paintings alone when no photos", [m["url"].startswith("a") for m in _mix] == [False, False, True, False, False, True] and _art.interleave([], [{"url": "a1"}], 3) == [{"url": "a1"}] and _art.interleave([{"url": "p"}], [], 3) == [{"url": "p"}])
+_pool = [{"id": f"aic-{i}"} for i in range(20)]
+_picks = [{w["id"] for w in _art.pick(_pool, 3)} for _ in range(30)]
+check("art: each refresh picks a random few from the wider search", all(len(x) == 3 for x in _picks) and len(set().union(*_picks)) > 10 and _art.pick(_pool[:2], 3) == _pool[:2])
+_old = [{"id": "aic-1", "artist": "Claude Monet", "added": 10}, {"id": "met-2", "artist": "Claude Monet", "added": 30}, {"id": "aic-3", "artist": "Edgar Degas", "added": 20},
+        {"id": "cma-4", "artist": "Claude Monet", "added": 40}, {"id": "aic-5", "artist": "Claude Monet"}]
+_found = [{"id": "aic-1", "artist": "Claude Monet"}, {"id": "aic-9", "artist": "Claude Monet"}, {"id": "met-8", "artist": "Claude Monet"}, {"id": "aic-9", "artist": "Claude Monet"}]
+_new, _keep = _art.merge(_found, _old, ["Claude Monet"], ["aic", "met"], cap=3)
+check("art: the collection grows with new paintings, keeps earlier ones, drops the oldest past the limit and artists/museums no longer chosen",
+      [w["id"] for w in _new] == ["aic-9", "met-8"] and [w["id"] for w in _keep] == ["met-2"]
+      and [w["id"] for w in _art.merge(_found, _old, ["Claude Monet"], ["aic", "met"])[1]] == ["met-2", "aic-1", "aic-5"]
+      and len(_art.merge([{"id": f"aic-{i}", "artist": "Claude Monet"} for i in range(100, 200)], [], ["Claude Monet"], ["aic"])[0]) == _art.NEW_PER_REFRESH)
 
 # ---- moon ------------------------------------------------------------------------------------
 m0 = astro.moon_phase(datetime(2000, 1, 6, 18, 14, tzinfo=timezone.utc))

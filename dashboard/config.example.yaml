@@ -128,13 +128,13 @@ news:
 photos:
   folder: "photos"            # relative to the dashboard folder, or an absolute path
   seconds_per_photo: 20
-  order: shuffle              # shuffle or name
+  order: shuffle              # shuffle (each photo once per round, reshuffled every round) or name
   rescan_minutes: 5
   max_size: 1920              # longest edge after resizing, in pixels
   max_upload_mb: 25           # per photo, for uploads from the manage page
   fit: fit                    # fit = show the whole photo with blurred edges; fill = crop to fill the box
   captions: true              # "Lincoln, Nebraska · July 2019" from the photo's own date and place
-  memories: true              # photos from this week in past years lead the show with an "On this day" tag
+  memories: true              # photos from this week in past years lead each round with an "On this day" tag
 
 todo:
   max_items: 8                # shown on the dashboard

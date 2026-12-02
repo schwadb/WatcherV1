@@ -1748,17 +1748,75 @@
 
 
   // ---------- photos -------------------------------------------------------------------------
-  const slideshow = { list: [], index: -1, front: "a", timer: null, seconds: 20 };
+  // The TV deals the slideshow like a deck of cards: every photo once, in random order, before any
+  // photo comes round again; then a fresh shuffle with today's "on this day" memories on top and the
+  // last few shown at the bottom. Paintings come from their own deck, one after every few photos.
+  // The server's rescan every few minutes only adds new photos (on top, so a fresh upload shows
+  // next) and drops deleted ones, and the TV remembers its place in both decks across a reload.
+  const DECK_KEY = "slideshow.decks";
+  const slideshow = { photos: new Map(), art: new Map(), deck: [], artDeck: [], recent: [], every: 4, shuffle: true, sinceArt: 0, loaded: false, front: "a", timer: null, seconds: 20 };
+  function shuffled(list) {
+    const a = list.slice();
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+  function dealDeck(items, shuffle) {
+    // the last few shown (up to a third of the deck, at most 5) go to the bottom, longest ago first
+    const recent = slideshow.recent.filter((id) => items.has(id)).slice(0, Math.min(5, Math.max(1, Math.floor(items.size / 3)))).reverse();
+    let rest = shuffle ? shuffled([...items.keys()]) : [...items.keys()];
+    if (shuffle) rest = rest.filter((id) => !recent.includes(id));
+    const memories = rest.filter((id) => items.get(id).memory);
+    return [...memories, ...rest.filter((id) => !items.get(id).memory), ...(shuffle ? recent : [])];
+  }
+  function syncDeck(deck, items, known, freshOnTop) {
+    if (!known.size) return [];  // nothing dealt yet: the first draw deals a full deck
+    const out = deck.filter((id) => items.has(id));
+    const fresh = [...items.keys()].filter((id) => !known.has(id) && !out.includes(id));
+    if (freshOnTop) return [...(slideshow.shuffle ? shuffled(fresh) : fresh), ...out];
+    for (const id of fresh) out.splice(Math.floor(Math.random() * (out.length + 1)), 0, id);
+    return out;
+  }
+  function saveDecks() {
+    const s = slideshow;
+    try { localStorage.setItem(DECK_KEY, JSON.stringify({ deck: s.deck, artDeck: s.artDeck, seen: [...s.photos.keys()], artSeen: [...s.art.keys()], recent: s.recent, sinceArt: s.sinceArt, shuffle: s.shuffle })); } catch { /* private window: start fresh next time */ }
+  }
   function renderPhotos(d) {
-    const list = d.photos || [];
-    slideshow.seconds = Number(d.seconds_per_photo) || slideshow.seconds;
-    $("photo-empty").classList.toggle("hidden", list.length > 0);
-    const changed = list.length !== slideshow.list.length || list.some((p, i) => p.url !== slideshow.list[i].url);
-    if (changed) {
-      slideshow.list = list;
-      slideshow.index = -1;
-      if (!slideshow.timer) nextPhoto();
-    }
+    const s = slideshow;
+    s.seconds = Number(d.seconds_per_photo) || s.seconds;
+    s.every = Math.max(1, Number(d.art_every) || 4);
+    const shuffle = d.order !== "name";
+    const photos = new Map((d.photos || []).map((p) => [p.id || p.url, p]));
+    const art = new Map((d.art || []).map((p) => [p.id || p.url, p]));
+    $("photo-empty").classList.toggle("hidden", photos.size + art.size > 0);
+    let known = new Set(s.photos.keys()), artKnown = new Set(s.art.keys());
+    if (!s.loaded) {
+      s.loaded = true;
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(DECK_KEY) || "null"); } catch { saved = null; }
+      if (saved && saved.shuffle === shuffle && Array.isArray(saved.deck)) {
+        s.deck = saved.deck; s.artDeck = saved.artDeck || []; s.recent = saved.recent || []; s.sinceArt = Number(saved.sinceArt) || 0;
+        known = new Set(saved.seen || []); artKnown = new Set(saved.artSeen || []);
+      }
+    } else if (shuffle !== s.shuffle) { s.deck = []; known = new Set(); }  // the order setting changed: deal again
+    s.shuffle = shuffle;
+    s.photos = photos; s.art = art;
+    s.deck = syncDeck(s.deck, photos, known, true);
+    s.artDeck = syncDeck(s.artDeck, art, artKnown, false);
+    saveDecks();
+    if (!s.timer) nextPhoto();
+  }
+  function drawSlide() {
+    const s = slideshow;
+    const useArt = s.art.size > 0 && (!s.photos.size || s.sinceArt >= s.every);
+    const items = useArt ? s.art : s.photos;
+    if (!items.size) return null;
+    const key = useArt ? "artDeck" : "deck";
+    if (!s[key].length) s[key] = dealDeck(items, useArt || s.shuffle);
+    const id = s[key].shift();
+    s.sinceArt = useArt ? 0 : s.sinceArt + 1;
+    s.recent = [id, ...s.recent.filter((x) => x !== id)].slice(0, 12);
+    saveDecks();
+    return items.get(id);
   }
   function applyPhotoFit() {
     document.querySelector(".panel.photo").classList.toggle("fit", cfg("photos.fit", "fit") !== "fill");
@@ -1766,11 +1824,9 @@
   function nextPhoto() {
     clearTimeout(slideshow.timer);
     applyPhotoFit();
-    const list = slideshow.list;
-    if (!list.length || document.body.classList.contains("screen-off")) { slideshow.timer = setTimeout(nextPhoto, 5000); return; }
-    slideshow.index = (slideshow.index + 1) % list.length;
-    const url = list[slideshow.index].url;
-    const item = list[slideshow.index];
+    if (!(slideshow.photos.size + slideshow.art.size) || document.body.classList.contains("screen-off")) { slideshow.timer = setTimeout(nextPhoto, 5000); return; }
+    const item = drawSlide();
+    const url = item.url;
     const backId = slideshow.front === "a" ? "photo-b" : "photo-a";
     const frontId = slideshow.front === "a" ? "photo-a" : "photo-b";
     const img = new Image();

@@ -134,14 +134,22 @@ Other ways in: plug a USB stick into the Pi and copy files into
 `scp *.jpg pi@dashboard.local:~/WatcherV1/dashboard/photos/`.
 
 
+The slideshow is dealt like a deck of cards: every photo shows once, in random
+order, before any photo comes round again, then the deck is reshuffled (the last
+few shown go to the bottom, so nothing repeats back to back). Photos you just
+added come up next, and the TV remembers its place if it restarts.
+
 Portrait and square photos are shown whole, with a soft blurred copy filling
 the rest of the box. Prefer the old crop-to-fill look? Settings → Photos →
 "How photos fill the box".
 
 Famous paintings are mixed in too: one every four photos by default, from the
 free open-access collections of the Art Institute of Chicago, The Met and the Cleveland Museum of Art (Van Gogh,
-Monet, Vermeer, Hokusai, Hopper, O'Keeffe and others), fetched once a day and
-kept on the computer (about 30 MB). A caption gives the title, artist and year.
+Monet, Vermeer, Hokusai, Hopper, O'Keeffe and others). Each day a different
+random handful is downloaded and added to the collection, which grows to about
+240 paintings (100–200 MB on the computer) and then swaps the oldest for new
+ones. Paintings have their own shuffled deck, so each shows once before any
+repeats. A caption gives the title, artist and year.
 Settings → Photos: turn it off, change how often, or name your own artists.
 
 ## Part 5: Reboot

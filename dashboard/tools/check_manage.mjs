@@ -73,7 +73,7 @@ try {
 const newsNow = await api("/api/news");
 check("ticker mixes quotes with headlines", newsNow.status === 200 && newsNow.data.data.headlines.some((h) => h.kind === "quote" && h.source === "Quote") && newsNow.data.data.headlines.every((h) => h.title.length <= 200), String(newsNow.status));
 const photosNow = await api("/api/photos");
-check("slideshow includes captioned paintings", photosNow.status === 200 && photosNow.data.data.photos.some((p) => p.art && p.caption), String((photosNow.data.data || {}).paintings));
+check("slideshow sends captioned paintings beside the photos, with the spacing and order", photosNow.status === 200 && photosNow.data.data.art.some((p) => p.art && p.caption) && !photosNow.data.data.photos.some((p) => p.art) && photosNow.data.data.art_every === 4 && photosNow.data.data.order === "shuffle", String((photosNow.data.data || {}).paintings));
 const artOff = await api("/api/settings", { method: "PUT", json: { config: { photos: { seconds_per_photo: 20, order: "shuffle", max_upload_mb: 25, fit: "fit", art: false, art_every: 4, artists: "" }, todo: { max_items: 8 }, news: { feeds: [{ name: "NPR", url: "https://feeds.npr.org/1001/rss.xml" }], quotes: false, quote_every: 3 } } } });
 const afterOff = await api("/api/settings");
 check("paintings and quotes can be turned off", artOff.status === 200 && afterOff.data.config.photos.art === false && afterOff.data.config.news.quotes === false && (await api("/api/photos")).data.data.paintings === 0, JSON.stringify(afterOff.data.config.photos));
@@ -476,6 +476,51 @@ check("cameras: the pop-up closes with Escape, and a camera not set to pop up st
 await api("/api/cameras/mock-wake?name=back-yard&awake=false", { method: "POST" });
 await tv.keyboard.press("ArrowRight"); await tv.waitForTimeout(900);
 check("no TV page errors", tvErrors.length === 0, tvErrors.join(" | "));
+
+// ---- slideshow: dealt like a deck of cards (stubbed photo list, 50 ms slides) ----
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const sp = await ctx.newPage();
+  const slideErrors = [];
+  sp.on("pageerror", (e) => slideErrors.push(String(e)));
+  // Record every picture the slideshow loads (it preloads each slide with new Image()).
+  await sp.addInitScript(() => {
+    window.__slides = [];
+    const desc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+    Object.defineProperty(HTMLImageElement.prototype, "src", { configurable: true, get() { return desc.get.call(this); },
+      set(v) { if (!this.isConnected && /\/deck\//.test(v)) window.__slides.push(v.split("/deck/")[1].replace(".jpg", "")); desc.set.call(this, v); } });
+  });
+  let extra = false;
+  await sp.route("**/api/photos", (route) => {
+    const ids = ["p1", "p2", "p3", "p4", "p5", "p6", "p7", ...(extra ? ["p8"] : [])];
+    // the server's order must not matter: answer in a different order every time
+    const photos = ids.map((id) => ({ id, url: `/deck/${id}.jpg`, caption: "", credit: "", memory: id === "p5" })).sort(() => Math.random() - 0.5);
+    const art = ["a1", "a2", "a3"].map((id) => ({ id, url: `/deck/${id}.jpg`, caption: id, credit: "Museum", art: true }));
+    route.fulfill({ json: { ok: true, data: { photos, art, paintings: 3, memories: 1, order: "shuffle", art_every: 2, seconds_per_photo: 0.05 }, updated: Date.now() / 1000, age_seconds: 0 } });
+  });
+  await sp.route("**/deck/*", (route) => route.fulfill({ status: 404, body: "" }));
+  const slides = async (n) => { await sp.waitForFunction((k) => window.__slides.length >= k, n, { timeout: 20000 }).catch(() => {}); return sp.evaluate((k) => window.__slides.slice(0, k), n); };
+  await sp.goto(base + "/");
+  const first = await slides(60);
+  const photosOnly = first.filter((x) => x.startsWith("p")), artOnly = first.filter((x) => x.startsWith("a"));
+  const rounds = []; for (let i = 0; i + 7 <= photosOnly.length; i += 7) rounds.push(photosOnly.slice(i, i + 7));
+  const spacing = first.length === 60 && first.every((x, i) => x.startsWith("a") === (i % 3 === 2));
+  check("slideshow: every photo once before any repeats, round after round", rounds.length >= 5 && rounds.every((r) => new Set(r).size === 7), JSON.stringify(rounds));
+  check("slideshow: \"on this day\" photos lead each new deal; no photo shows twice in a row across a reshuffle", rounds.length >= 5 && rounds.every((r) => r[0] === "p5") && photosOnly.every((x, i) => i === 0 || x !== photosOnly[i - 1]), JSON.stringify(photosOnly));
+  check("slideshow: a painting after every 2 photos, each painting once before any repeats", spacing && [0, 3, 6, 9, 12].every((i) => new Set(artOnly.slice(i, i + 3)).size === 3), first.join(","));
+  check("slideshow: rounds are reshuffled, not repeated in the same order", new Set(rounds.map((r) => r.join())).size > 1, JSON.stringify(rounds));
+  // A photo added while the TV was busy (or off) comes up next; the rest of the deck carries on.
+  extra = true;
+  await sp.evaluate(() => document.body.classList.add("screen-off"));  // pauses the dealing so the saved place holds still
+  await sp.waitForTimeout(300);
+  const saved = await sp.evaluate(() => JSON.parse(localStorage.getItem("slideshow.decks")));
+  await sp.reload();
+  const resumed = await slides(4);
+  const resumedPhotos = resumed.filter((x) => x.startsWith("p"));
+  check("slideshow: after a reload a newly added photo comes up next, then the deck carries on where it was", saved && Array.isArray(saved.deck) && resumedPhotos[0] === "p8" && resumedPhotos[1] === (saved.deck[0] || "p5"), JSON.stringify({ resumed, deck: saved && saved.deck }));
+  check("slideshow: no page errors", slideErrors.length === 0, slideErrors.join(" | "));
+  await ctx.close();
+}
 await browser.close();
 stub.close();
 await new Promise((r) => setTimeout(r, 300));

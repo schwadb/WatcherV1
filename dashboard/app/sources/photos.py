@@ -6,7 +6,6 @@ import json
 import hashlib
 import logging
 import os
-import random
 from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -217,17 +216,16 @@ def scan(settings: Settings) -> dict[str, Any]:
         for cached in cache.glob("*.jpg"):
             if cached.stem not in wanted_ids:
                 cached.unlink(missing_ok=True)
-    if str(settings.cfg["photos"].get("order", "shuffle")).lower() == "shuffle":
-        random.shuffle(photos)
-    if want_memories:  # today's memories lead the show
-        photos = [p for p in photos if p.get("memory")] + [p for p in photos if not p.get("memory")]
+    # The order is the TV's job: it deals the photos like a deck of cards (each one once before any
+    # repeats, today's memories first), so a rescan every few minutes never restarts the show.
     paintings = []
     if settings.cfg["photos"].get("art", True):
         from . import art
 
         paintings = art.catalog(settings)
-        photos = art.interleave(photos, paintings, int(settings.cfg["photos"].get("art_every", 4) or 4))
-    return {"folder": str(folder), "photos": photos, "paintings": len(paintings), "memories": sum(1 for p in photos if p.get("memory")),
+    order = str(settings.cfg["photos"].get("order", "shuffle")).lower()
+    return {"folder": str(folder), "photos": photos, "art": paintings, "paintings": len(paintings), "memories": sum(1 for p in photos if p.get("memory")),
+            "order": order if order in ("shuffle", "name") else "shuffle", "art_every": max(1, int(settings.cfg["photos"].get("art_every", 4) or 4)),
             "seconds_per_photo": settings.cfg["photos"]["seconds_per_photo"]}
 
 
