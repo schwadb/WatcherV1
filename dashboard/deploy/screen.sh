@@ -44,6 +44,13 @@ wayland_output() {
   wlr-randr 2>/dev/null | grep -E '^[A-Za-z]' | awk '{print $1}' | grep -E '^(HDMI|DSI|DP)' | head -1
 }
 
+# Hyprland 0.55+ with a Lua config (Omarchy 4) only takes Lua dispatchers; the classic
+# "hyprctl dispatch dpms off" fails there with an error. Try the classic form, then the Lua one.
+hypr_dispatch() {
+  [ "$(hyprctl dispatch "$1" 2>&1)" = "ok" ] && return 0
+  [ "$(hyprctl dispatch "$2" 2>&1)" = "ok" ]
+}
+
 relaunch_kiosk() {
   # After the output comes back, make sure the full-screen browser is still there.
   if ! pgrep -f -- "--class=watcher-dashboard" >/dev/null 2>&1; then
@@ -53,8 +60,8 @@ relaunch_kiosk() {
 
 if have hyprctl && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && hyprctl monitors >/dev/null 2>&1; then
   case "$ACTION" in
-    off) hyprctl dispatch dpms off >/dev/null && cec off && echo "screen off (hyprland)" ;;
-    on)  cec on; hyprctl dispatch dpms on >/dev/null; relaunch_kiosk; echo "screen on (hyprland)" ;;
+    off) if hypr_dispatch "dpms off" 'hl.dsp.dpms({ action = "off" })'; then cec off; echo "screen off (hyprland)"; else echo "hyprctl could not switch the screen off"; exit 1; fi ;;
+    on)  cec on; hypr_dispatch "dpms on" 'hl.dsp.dpms({ action = "on" })'; relaunch_kiosk; echo "screen on (hyprland)" ;;
     status) hyprctl monitors | grep -E "Monitor|dpmsStatus" ;;
     *) echo "usage: $0 on|off|status"; exit 1 ;;
   esac

@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
+import shutil
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -120,6 +122,86 @@ async def launch_dashboard(port: int) -> tuple[bool, str]:
         return False, str(exc)
 
 
+# ---- extra dashboard windows (Hyprland) ------------------------------------------------------
+# Before the dashboard had its own browser profile, its window could land in Omarchy's hidden
+# "prewarm" browser, which saves it with your browsing session and brings it back later. Those
+# leftovers are app windows on localhost titled like the dashboard, owned by another browser
+# process; the scheduler closes them while the real dashboard window is open.
+STRAY_CLASS = re.compile(r"^chrome-(localhost|127\.0\.0\.1)__")
+STRAY_TITLES = {"Watcher Dashboard", "Dashboard settings"}
+_ADDRESS = re.compile(r"^0x[0-9a-fA-F]{1,16}$")
+
+
+def stray_dashboard_windows(clients: list[dict], own_pids: set[int]) -> list[str]:
+    """Addresses of dashboard app windows that do not belong to the dashboard's own browser."""
+    out = []
+    for c in clients if isinstance(clients, list) else []:
+        if not isinstance(c, dict):
+            continue
+        classes = (str(c.get("initialClass") or ""), str(c.get("class") or ""))
+        titles = (str(c.get("title") or ""), str(c.get("initialTitle") or ""))
+        try:
+            pid = int(c.get("pid") or -1)
+        except (TypeError, ValueError):
+            pid = -1
+        if any(STRAY_CLASS.match(x) for x in classes) and any(t in STRAY_TITLES for t in titles) \
+                and pid not in own_pids and _ADDRESS.match(str(c.get("address") or "")):
+            out.append(str(c["address"]))
+    return out
+
+
+def _hyprland_env() -> dict | None:
+    env = dict(os.environ)
+    runtime = env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    if not env.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        try:
+            sigs = sorted((Path(runtime) / "hypr").iterdir(), key=lambda p: p.stat().st_mtime, reverse=True)
+        except OSError:
+            return None
+        if not sigs:
+            return None
+        env["HYPRLAND_INSTANCE_SIGNATURE"] = sigs[0].name
+    return env
+
+
+async def _run(args: list[str], env: dict | None = None, timeout: float = 5) -> tuple[int, str]:
+    proc = await asyncio.create_subprocess_exec(*args, env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+    except asyncio.TimeoutError:
+        proc.kill()
+        return -1, "timed out"
+    return proc.returncode or 0, (out or b"").decode(errors="replace").strip()
+
+
+async def tidy_windows() -> int:
+    """Close leftover dashboard windows owned by another browser; returns how many were closed."""
+    if os.environ.get("DASHBOARD_WINDOW_FAKE") or not shutil.which("hyprctl") or not shutil.which("pgrep"):
+        return 0
+    env = _hyprland_env()
+    if not env:
+        return 0
+    code, out = await _run(["pgrep", "-f", "--", WINDOW_PATTERN])
+    own = {int(x) for x in out.split() if x.isdigit()} if code == 0 else set()
+    if not own:  # the dashboard's own window is not open: nothing counts as an extra
+        return 0
+    code, out = await _run(["hyprctl", "clients", "-j"], env)
+    try:
+        clients = json.loads(out) if code == 0 else []
+    except ValueError:
+        return 0
+    closed = 0
+    for address in stray_dashboard_windows(clients, own):
+        # Lua dispatcher (Hyprland 0.55+, Omarchy 4), then the classic one for older Hyprland
+        for command in (f'hl.dsp.window.close({{ window = "address:{address}" }})', f"closewindow address:{address}"):
+            if (await _run(["hyprctl", "dispatch", command], env))[1] == "ok":
+                closed += 1
+                break
+    if closed:
+        log.info("closed %d extra dashboard window(s) left over in the everyday browser", closed)
+    return closed
+
+
 async def close_dashboard() -> tuple[bool, str]:
     if os.environ.get("DASHBOARD_WINDOW_FAKE"):
         os.environ["DASHBOARD_WINDOW_FAKE"] = "closed"
@@ -183,6 +265,8 @@ async def display_scheduler(app) -> None:
     while True:
         try:
             settings: Settings = app.state.settings
+            if not settings.mock:
+                await tidy_windows()
             state.enabled = schedule_enabled(settings) and state.available
             if state.enabled:
                 desired = desired_mode(settings)

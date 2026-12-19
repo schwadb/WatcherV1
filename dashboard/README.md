@@ -733,6 +733,12 @@ the Music tab removes the connection.
   with **Can view all details**.
 - **Calendar changes take a while to appear:** Microsoft refreshes published
   calendar links on its own schedule, sometimes a few hours behind.
+- **Extra dashboard windows keep appearing (Omarchy 4.6 or later):** Omarchy
+  now keeps a hidden browser running ("browser prewarm"), and older copies of
+  the dashboard opened inside it. The dashboard now uses its own browser
+  profile (`~/.local/share/watcher-dashboard/browser`) and closes leftover
+  copies that your everyday browser brings back. After updating, restart the
+  computer once. Nothing needs to change in Omarchy.
 - **Omarchy shows the lock screen over the dashboard:** check "Stop the
   desktop's idle screen lock" under Settings → Screen & desktop, or press
   `Super + Ctrl + I`.

@@ -6,6 +6,12 @@
 # Normal mode is an "app window" that starts full-screen: F11 toggles to a regular window with the
 # taskbar, Alt+F4 closes it, and the desktop underneath is a normal Raspberry Pi OS desktop.
 # Set display.locked_kiosk: true in config.yaml for a tamper-proof --kiosk window instead.
+#
+# The dashboard runs in its own Chromium profile (~/.local/share/watcher-dashboard/browser), not
+# your everyday one. Omarchy 4.6+ keeps a hidden copy of the default browser running ("browser
+# prewarm"); with the shared profile the dashboard window was handed to that hidden browser, so the
+# one-window check below never saw it (extra windows piled up) and Chromium restored old dashboard
+# windows with your browsing session. Its own profile keeps it a separate, findable program.
 PORT="${DASHBOARD_PORT:-8080}"
 URL="http://localhost:${PORT}/"
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -35,12 +41,15 @@ if command -v cec-ctl >/dev/null 2>&1; then
 fi
 
 # Find a Chromium-family browser: Raspberry Pi OS and Omarchy ship "chromium"; others vary.
+PROFILE="${DASHBOARD_BROWSER_PROFILE:-$HOME/.local/share/watcher-dashboard/browser}"
 BROWSER=""
 for candidate in chromium chromium-browser google-chrome google-chrome-stable; do
   if command -v "$candidate" >/dev/null 2>&1; then BROWSER="$candidate"; break; fi
 done
 if [ -z "$BROWSER" ] && command -v flatpak >/dev/null 2>&1 && flatpak info org.chromium.Chromium >/dev/null 2>&1; then
   BROWSER="flatpak run org.chromium.Chromium"
+  # the sandboxed browser can only write inside its own folder
+  PROFILE="${DASHBOARD_BROWSER_PROFILE:-$HOME/.var/app/org.chromium.Chromium/watcher-dashboard}"
 fi
 if [ -z "$BROWSER" ]; then
   echo "no Chromium or Chrome found; install one and re-run deploy/install.sh"; exit 2
@@ -61,7 +70,8 @@ if [ -z "${WAYLAND_DISPLAY:-}" ] && command -v xset >/dev/null 2>&1; then
 fi
 
 # Clear the "Chromium didn't shut down correctly" bubble after a power cut.
-PREFS="$HOME/.config/chromium/Default/Preferences"
+mkdir -p "$PROFILE"
+PREFS="$PROFILE/Default/Preferences"
 if [ -f "$PREFS" ]; then
   sed -i 's/"exited_cleanly":false/"exited_cleanly":true/; s/"exit_type":"Crashed"/"exit_type":"Normal"/' "$PREFS"
 fi
@@ -81,6 +91,9 @@ fi
 exec $BROWSER \
   "${MODE[@]}" "${OZONE[@]}" \
   --class=watcher-dashboard \
+  --user-data-dir="$PROFILE" \
+  --no-first-run \
+  --no-default-browser-check \
   --noerrdialogs \
   --disable-infobars \
   --disable-session-crashed-bubble \

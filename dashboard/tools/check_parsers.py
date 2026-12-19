@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.config import load_settings  # noqa: E402
 from app import screen  # noqa: E402
+from app.config import ROOT  # noqa: E402
 from app.sources import alerts, astro, calendar, news, radar, spotify, sports, weather  # noqa: E402
 
 settings = load_settings()
@@ -337,6 +338,49 @@ check("desktop mode: window reported closed", _aio.run(screen.dashboard_window_r
 check("desktop mode: launch marks it running", _aio.run(screen.launch_dashboard(8080))[0] and _aio.run(screen.dashboard_window_running()) is True)
 check("desktop mode: close marks it closed", _aio.run(screen.close_dashboard())[0] and _aio.run(screen.dashboard_window_running()) is False)
 del _os.environ["DASHBOARD_WINDOW_FAKE"]
+
+# ---- extra dashboard windows and Hyprland commands (Omarchy 4.6 browser prewarm) ----------------
+_clients = [
+    {"address": "0x1a", "class": "chrome-localhost__-Default", "initialClass": "chrome-localhost__-Default", "title": "Watcher Dashboard", "pid": 500},   # the real one
+    {"address": "0x2b", "class": "chrome-localhost__-Default", "initialClass": "chrome-localhost__-Default", "title": "Watcher Dashboard", "pid": 900},   # leftover in the everyday browser
+    {"address": "0x3c", "class": "chrome-localhost__-Default", "initialTitle": "Dashboard settings", "title": "Dashboard settings", "pid": 900},
+    {"address": "0x4d", "class": "chromium", "title": "Watcher Dashboard - Chromium", "pid": 900},                     # a normal browser tab: leave it
+    {"address": "0x5e", "class": "chrome-127.0.0.1__-Default", "title": "ChronAlert", "pid": 900},                    # another local app: leave it
+    {"address": "bad; rm", "class": "chrome-localhost__-Default", "title": "Watcher Dashboard", "pid": 900},
+]
+check("windows: leftover dashboard app windows in another browser are picked, the real one, normal tabs and other apps are not",
+      screen.stray_dashboard_windows(_clients, {500}) == ["0x2b", "0x3c"] and screen.stray_dashboard_windows("junk", {500}) == [])
+
+import subprocess as _sp, shutil as _sh, threading as _th, http.server as _hs
+_t = Path(_tmp.mkdtemp())
+_bin = _t / "bin"; _bin.mkdir()
+# a stand-in hyprctl that behaves like Hyprland 0.55+ with a Lua config: classic dispatchers fail
+(_bin / "hyprctl").write_text('#!/bin/bash\necho "$*" >> "$HYPR_LOG"\ncase "$1" in\n  monitors) echo "Monitor HDMI-A-1";;\n  dispatch) if [[ "$2" == hl.* ]]; then echo ok; else echo "error: hl.dispatch: expected a dispatcher"; fi;;\nesac\n')
+(_bin / "hyprctl").chmod(0o755)
+_env = {**_os.environ, "PATH": f"{_bin}:{_os.environ['PATH']}", "HYPR_LOG": str(_t / "hypr.log"), "HYPRLAND_INSTANCE_SIGNATURE": "test", "XDG_RUNTIME_DIR": str(_t), "HOME": str(_t)}
+_off = _sp.run(["bash", str(ROOT / "deploy" / "screen.sh"), "off"], env=_env, capture_output=True, text=True, timeout=20)
+_ok = _off.returncode == 0 and "screen off (hyprland)" in _off.stdout and 'hl.dsp.dpms({ action = "off" })' in (_t / "hypr.log").read_text()
+check("screen.sh: on Lua-config Hyprland the screen switches off with the Lua dispatcher", _ok)
+if not _ok: print("   screen.sh said:", _off.stdout + _off.stderr)
+
+# kiosk.sh: its own browser profile, so Omarchy's hidden browser can't take the window
+class _H(_hs.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
+    def log_message(self, *a): pass
+_srv = _hs.HTTPServer(("127.0.0.1", 0), _H); _th.Thread(target=_srv.serve_forever, daemon=True).start()
+(_bin / "chromium").write_text('#!/bin/bash\nprintf "%s\\n" "$@" > "$CHROME_ARGS"\n'); (_bin / "chromium").chmod(0o755)
+_prefs = _t / ".local/share/watcher-dashboard/browser/Default/Preferences"; _prefs.parent.mkdir(parents=True)
+_prefs.write_text('{"profile":{"exit_type":"Crashed","exited_cleanly":false}}')
+_kenv = {**_env, "DASHBOARD_PORT": str(_srv.server_port), "CHROME_ARGS": str(_t / "args"), "WAYLAND_DISPLAY": "none"}
+_k = _sp.run(["bash", str(ROOT / "deploy" / "kiosk.sh")], env=_kenv, capture_output=True, text=True, timeout=30)
+_args = (_t / "args").read_text().split("\n") if (_t / "args").exists() else []
+_ok = (f"--user-data-dir={_t}/.local/share/watcher-dashboard/browser" in _args and "--class=watcher-dashboard" in _args and "--no-first-run" in _args
+      and "--no-default-browser-check" in _args and f"--app=http://localhost:{_srv.server_port}/" in _args)
+check("kiosk.sh: the dashboard opens in its own browser profile (no first-run or default-browser prompts) with its findable class", _ok)
+if not _ok: print("   kiosk.sh said:", _k.stdout + _k.stderr, "| args:", " ".join(_args))
+check("kiosk.sh: a crash note in the dashboard's own profile is cleared so no restore bubble shows", '"exit_type":"Normal"' in _prefs.read_text() and '"exited_cleanly":true' in _prefs.read_text())
+_srv.shutdown()
 
 from app import chronalert as _ca
 _h = Path(_tmp.mkdtemp()); (_h / "Downloads").mkdir(); (_h / "Downloads/ChronAlert-x86_64.AppImage").write_text("#!/bin/sh\n"); (_h / "Downloads/ChronAlert-x86_64.AppImage").chmod(0o755)
