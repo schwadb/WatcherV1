@@ -34,7 +34,7 @@ from PIL import Image
 from ruamel.yaml import YAML
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
-from . import auth, globe, messages, tunnel
+from . import auth, events as events_mod, globe, messages, tunnel
 from .cache import refresh_once, scrub
 from .config import DEFAULTS, ROOT, Settings
 from .pages import page_response
@@ -273,6 +273,81 @@ async def photos_delete(request: Request, name: str):
 def _prune_done(items: list[dict[str, Any]], today: str) -> list[dict[str, Any]]:
     """Checked items disappear the day after they were checked."""
     return [i for i in items if not (i.get("done") and (i.get("done_on") or "") < today)]
+
+
+def _refresh_soon(request: Request, name: str) -> None:
+    """Fetch one source again in the background, so the TV shows a change within a minute."""
+    source = request.app.state.sources.get(name)
+    if source is None:
+        return
+    pending = getattr(request.app.state, "background", None)
+    if pending is None:
+        pending = request.app.state.background = set()  # keeps the tasks alive until they finish
+    task = asyncio.create_task(refresh_once(*source), name=f"refresh-{name}")
+    pending.add(task)
+    task.add_done_callback(pending.discard)
+
+
+# ---------------------------------------------------------------------------------------------
+# events added from the phone (app/events.py); shown with the published calendars
+# ---------------------------------------------------------------------------------------------
+def _events_store(request: Request) -> JsonStore:
+    return _store(request, "events", events_mod.EMPTY)
+
+
+@router.get("/api/events")
+async def events_get(request: Request):
+    today = datetime.now(ZoneInfo(_settings(request).timezone)).date()
+    return {"events": events_mod.upcoming(_events_store(request).read().get("events") or [], today), "today": today.isoformat(), "calendar": events_mod.CALENDAR_NAME}
+
+
+@router.post("/api/events")
+async def events_add(request: Request):
+    require_pin(request)
+    event, problem = events_mod.clean(await request.json())
+    if problem:
+        raise HTTPException(422, problem)
+    today = datetime.now(ZoneInfo(_settings(request).timezone)).date()
+    if events_mod.next_day(event, today) is None:
+        raise HTTPException(422, "That day has already passed.")
+    event["id"] = events_mod.new_id()
+
+    def add(data: dict) -> dict:
+        kept = events_mod.prune(data.get("events") or [], today)
+        if len(kept) >= events_mod.MAX_EVENTS:
+            raise HTTPException(422, f"There are already {events_mod.MAX_EVENTS} events. Delete some first.")
+        return {"events": kept + [event]}
+
+    await _events_store(request).update(add)
+    _refresh_soon(request, "calendar")
+    return event
+
+
+@router.put("/api/events/{event_id}")
+async def events_change(request: Request, event_id: str):
+    require_pin(request)
+    event, problem = events_mod.clean(await request.json())
+    if problem:
+        raise HTTPException(422, problem)
+    event["id"] = event_id
+
+    def change(data: dict) -> dict:
+        found = data.get("events") or []
+        if not any(e.get("id") == event_id for e in found):
+            raise HTTPException(404, "That event is no longer there.")
+        return {"events": [event if e.get("id") == event_id else e for e in found]}
+
+    await _events_store(request).update(change)
+    _refresh_soon(request, "calendar")
+    return event
+
+
+@router.delete("/api/events/{event_id}")
+async def events_delete(request: Request, event_id: str):
+    require_pin(request)
+    await _events_store(request).update(lambda d: {"events": [e for e in (d.get("events") or []) if e.get("id") != event_id]})
+    _refresh_soon(request, "calendar")
+    return {"ok": True}
 
 
 @router.get("/api/todo")

@@ -2028,7 +2028,7 @@
     startWidget("radar", every("radar", 300), renderRadar);
     startWidget("stocks", 60, renderStocks);
     startWidget("sports", every("sports", 300), renderSports, () => $("sports").classList.add("hidden"));
-    startWidget("calendar", every("calendar", 300), renderCalendar);
+    startWidget("calendar", every("calendar", 60), renderCalendar);  // asked often (it is only this computer answering), so an event added from a phone shows within a minute
     startWidget("news", every("news", 600), renderNews);
     if ((cfg("pages.list", []) || []).includes("markets") && Number(cfg("markets.count", 0)) > 0) startWidget("markets", 120, renderMarkets);
     if (Number(cfg("cameras.count", 0)) > 0) startCameras();

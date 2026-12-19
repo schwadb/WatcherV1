@@ -80,10 +80,11 @@ async def calendar(settings: Settings) -> dict[str, Any]:
     events = []
     for cal in cals:
         events.extend(calendar_src.events_from_ics(_load(settings, cal["file"]), settings, None, cal))
+    local, local_meta = calendar_src.added_here(settings, [c["color"] for c in cals])
     return {
-        "days": calendar_src.group_by_day(events, settings),
-        "count": len(events),
-        "calendars": [{"name": c["name"], "color": c["color"], "ok": True, "error": None} for c in cals],
+        "days": calendar_src.group_by_day(events + local, settings),
+        "count": len(events) + len(local),
+        "calendars": [{"name": c["name"], "color": c["color"], "ok": True, "error": None} for c in cals] + ([local_meta] if local_meta else []),
         "errors": [],
     }
 

@@ -698,5 +698,41 @@ _wc.write_text("photos:\n  # folder: photos\nweather:\nlocation:\n  name: Barn\n
 _nul = _config.load_settings(_wc)
 check("settings file: a section with every line commented out keeps its built-in values", _nul.cfg["photos"]["seconds_per_photo"] == 20 and _nul.cfg["weather"]["refresh_minutes"] and _nul.cfg["location"]["name"] == "Barn")
 
+# ---- events added from the phone ------------------------------------------------------------------
+from datetime import date as _date, timedelta as _td  # noqa: E402
+from zoneinfo import ZoneInfo as _ZI  # noqa: E402
+from app import events as _ev  # noqa: E402
+
+_ok, _why = _ev.clean({"title": "  Dentist   visit ", "date": "2026-12-21", "time": "9:05", "end_time": "10:00", "repeat": "none"})
+check("events: a typed event is tidied (spaces, 9:05 -> 09:05)", _why is None and _ok == {"title": "Dentist visit", "date": "2026-12-21", "time": "09:05", "end_time": "10:00", "repeat": "none"})
+_bad = [{"title": "", "date": "2026-12-21"}, {"title": "x", "date": "21/12/2026"}, {"title": "x", "date": "2026-12-21", "time": "25:00"}, {"title": "x", "date": "2026-12-21", "end_time": "10:00"},
+        {"title": "x", "date": "2026-12-21", "time": "10:00", "end_time": "09:00"}, {"title": "x", "date": "2026-12-21", "repeat": "daily"}, {"title": "x", "date": "1026-12-21"}, "nonsense"]
+check("events: no name, a bad day or time, an end before the start, or an unknown repeat is refused with a reason", all(_ev.clean(b)[0] is None and _ev.clean(b)[1] for b in _bad))
+_d = _date.fromisoformat
+check("events: a one-time event happens once", _ev.occurrences({"date": "2026-12-21", "repeat": "none"}, _d("2026-12-19"), _d("2026-12-26")) == [_d("2026-12-21")] and _ev.occurrences({"date": "2026-12-21", "repeat": "none"}, _d("2026-12-22"), _d("2026-12-26")) == [])
+check("events: weekly repeats land on the same weekday, never before the first one", _ev.occurrences({"date": "2026-12-01", "repeat": "weekly"}, _d("2026-12-19"), _d("2027-01-05")) == [_d("2026-12-22"), _d("2026-12-29"), _d("2027-01-05")] and _ev.occurrences({"date": "2026-12-24", "repeat": "weekly"}, _d("2026-12-19"), _d("2026-12-26")) == [_d("2026-12-24")])
+check("events: monthly on the 31st uses the last day of shorter months", _ev.occurrences({"date": "2027-01-31", "repeat": "monthly"}, _d("2027-01-01"), _d("2027-04-30")) == [_d("2027-01-31"), _d("2027-02-28"), _d("2027-03-31"), _d("2027-04-30")])
+check("events: a 29 February birthday shows on the 28th in other years", _ev.occurrences({"date": "2024-02-29", "repeat": "yearly"}, _d("2027-01-01"), _d("2028-12-31")) == [_d("2027-02-28"), _d("2028-02-29")])
+check("events: the next day of a repeat, and none for a past one-time event", _ev.next_day({"date": "2020-06-15", "repeat": "yearly"}, _d("2026-12-19")) == _d("2027-06-15") and _ev.next_day({"date": "2026-12-01", "repeat": "none"}, _d("2026-12-19")) is None and _ev.next_day({"date": "2026-12-19", "repeat": "none"}, _d("2026-12-19")) == _d("2026-12-19"))
+_stored = [{"id": "a", "title": "Old", "date": "2026-10-01", "repeat": "none"}, {"id": "b", "title": "Recent", "date": "2026-12-10", "repeat": "none"}, {"id": "c", "title": "Birthday", "date": "2010-03-03", "repeat": "yearly"}]
+check("events: one-time events are forgotten a month after their day; repeats are kept", [e["id"] for e in _ev.prune(_stored, _d("2026-12-19"))] == ["b", "c"])
+check("events: the phone's list is soonest first and leaves out what has passed", [e["id"] for e in _ev.upcoming(_stored + [{"id": "d", "title": "Soon", "date": "2026-12-20", "repeat": "none"}], _d("2026-12-19"))] == ["d", "c"])
+
+_tz = _ZI("America/Chicago")
+_now = datetime(2026, 12, 19, 15, 30, tzinfo=_tz)
+_ws = datetime(2026, 12, 19, tzinfo=_tz)
+_mine = [{"title": "Lunch", "date": "2026-12-19", "time": "12:00", "end_time": "13:00", "repeat": "none"}, {"title": "Pickup", "date": "2026-12-19", "time": "15:00", "end_time": "", "repeat": "none"},
+         {"title": "Recital", "date": "2026-12-19", "time": "19:00", "end_time": "20:30", "repeat": "none"}, {"title": "Trash day", "date": "2026-12-07", "time": "", "end_time": "", "repeat": "weekly"}]
+_cal = _ev.for_calendar(_mine, _tz, _now, _ws, _ws + _td(days=8), "#4dd0e1")
+_titles = [(e["title"], e["date"], e["all_day"]) for e in _cal]
+check("events: what is over today is left out; an event with no end counts as an hour long; repeats fill the week",
+      _titles == [("Pickup", "2026-12-19", False), ("Recital", "2026-12-19", False), ("Trash day", "2026-12-21", True)] and _cal[1]["start"] == "2026-12-19T19:00:00-06:00" and _cal[0]["end"] == "2026-12-19T16:00:00-06:00" and _cal[0]["calendar"] == "Added here")
+_days = calendar.group_by_day(_cal, settings, _now.astimezone(_ZI(settings.timezone)))
+_bytitle = {e["title"]: d["date"] for d in _days for e in d["events"]}
+check("events: they are filed under the right days, the all-day one on its own day only", _bytitle.get("Recital") == "2026-12-19" and _bytitle.get("Trash day") == "2026-12-21" and sum(1 for d in _days for e in d["events"] if e["title"] == "Trash day") == 1)
+_zero = datetime(2026, 12, 20, 0, 0, tzinfo=_ZI(settings.timezone))
+_zdays = calendar.group_by_day([{"title": "Midnight", "start": _zero.isoformat(), "end": _zero.isoformat(), "all_day": False, "date": "2026-12-20", "_sort": (_zero, 1)}], settings, _now.astimezone(_ZI(settings.timezone)))
+check("calendar: an event with no length (it used to be shown on no day) is filed under its day", [d["date"] for d in _zdays if d["events"]] == ["2026-12-20"])
+
 print(f"\n{sum(checks)}/{len(checks)} checks passed")
 sys.exit(0 if all(checks) else 1)

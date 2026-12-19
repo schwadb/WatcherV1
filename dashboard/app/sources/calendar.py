@@ -42,6 +42,18 @@ def calendars(settings: Settings) -> list[dict[str, Any]]:
     return out
 
 
+def added_here(settings: Settings, used_colors: list[str], now: datetime | None = None) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """Events added from the settings page (app/events.py) for the days on screen, and their legend entry."""
+    from .. import events as local
+
+    tz, now, window_start, window_end = _window(settings, now)
+    stored = local.store(settings.data_dir).read().get("events") or []
+    taken = {c.lower() for c in used_colors}
+    color = next((c for c in reversed(PALETTE) if c.lower() not in taken), PALETTE[-1])
+    found = local.for_calendar(stored, tz, now, window_start, window_end, color)
+    return found, ({"name": local.CALENDAR_NAME, "color": color, "ok": True, "error": None} if found else None)
+
+
 def _to_local(value: Any, tz: ZoneInfo) -> datetime:
     """Return an aware datetime in the dashboard's time zone. Naive times are assumed local."""
     if isinstance(value, datetime):
@@ -113,7 +125,7 @@ def group_by_day(events: list[dict[str, Any]], settings: Settings, now: datetime
         todays = []
         for e in events:
             s = e["_sort"][0]
-            e_end = datetime.fromisoformat(e["end"])
+            e_end = max(datetime.fromisoformat(e["end"]), s + timedelta(minutes=1))  # an event with no length still belongs to its day
             # an event belongs to a day if it overlaps that day
             if s < day_end and e_end > day_start and not (e["all_day"] and e_end == day_start):
                 todays.append({k: v for k, v in e.items() if not k.startswith("_")})
@@ -129,8 +141,11 @@ def parse(ics_bytes: bytes, settings: Settings, now: datetime | None = None, cal
 
 async def fetch(client: httpx.AsyncClient, settings: Settings) -> dict[str, Any]:
     wanted = calendars(settings)
+    local, local_meta = await asyncio.to_thread(added_here, settings, [c["color"] for c in wanted])
     if not wanted:
-        raise RuntimeError("OUTLOOK_ICS_URL is not set in .env (Outlook > Settings > Calendar > Shared calendars > Publish)")
+        if not local:
+            raise RuntimeError("OUTLOOK_ICS_URL is not set in .env (Outlook > Settings > Calendar > Shared calendars > Publish)")
+        return {"days": group_by_day(local, settings), "count": len(local), "calendars": [local_meta], "errors": []}
 
     async def one(cal: dict[str, Any]) -> list[dict[str, Any]]:
         if not cal["url"]:
@@ -153,4 +168,7 @@ async def fetch(client: httpx.AsyncClient, settings: Settings) -> dict[str, Any]
             meta.append({"name": cal["name"], "color": cal["color"], "ok": True, "error": None})
     if not any(m["ok"] for m in meta):
         raise RuntimeError("; ".join(errors))
+    events.extend(local)
+    if local_meta:
+        meta.append(local_meta)
     return {"days": group_by_day(events, settings), "count": len(events), "calendars": meta, "errors": errors}

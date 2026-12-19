@@ -256,6 +256,14 @@ failing never hides the others. (In `config.yaml` a link can also be written as
 `"${NAME}"` to read it from `.env`. That only works for calendar links, and
 never for a name with the word PIN, TOKEN, KEY, SECRET or PASSWORD in it.)
 
+**Adding an event yourself.** The **Events** tab on the settings page adds an
+event straight to the TV's calendar: a name, a day, optional start and end
+times, and whether it repeats every week, month or year (handy for practices
+and birthdays). It shows on the TV within a minute, in its own color, labeled
+"Added here". These events are kept on the dashboard only. They are not sent
+to Outlook or Google, and events that come from those calendars are still
+changed in those apps.
+
 The calendar lists every day of the week ahead, empty days included. When
 the week is taller than the panel it scrolls down slowly by itself, pauses, and
 starts over. The stock tiles do the same when you add more symbols than fit.

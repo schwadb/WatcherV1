@@ -35,7 +35,7 @@
   async function confirmAction(text) { return window.confirm(text); }
 
   // ---------- tabs ---------------------------------------------------------------------------
-  const loaders = { photos: loadPhotos, todo: loadTodo, notes: loadNotes, packages: loadPackages, settings: loadSettings, scores: loadScores, music: loadMusic, system: loadSystem };
+  const loaders = { photos: loadPhotos, events: loadEvents, todo: loadTodo, notes: loadNotes, packages: loadPackages, settings: loadSettings, scores: loadScores, music: loadMusic, system: loadSystem };
   function showTab(name) {
     if (!loaders[name]) name = "photos";
     document.querySelectorAll(".tab").forEach((el) => el.classList.toggle("active", el.id === "tab-" + name));
@@ -95,6 +95,63 @@
   ["dragenter", "dragover"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("over"); }));
   ["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("over"); }));
   dz.addEventListener("drop", (e) => uploadFiles([...e.dataTransfer.files]));
+
+  // ---------- events added here (shown with the published calendars) --------------------------
+  const eventsState = { list: [], editing: null };
+  const REPEAT_WORDS = { weekly: "every week", monthly: "every month", yearly: "every year" };
+  function clockWords(hhmm) {  // "15:30" -> "3:30 PM"
+    const [h, m] = hhmm.split(":").map(Number);
+    return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+  }
+  function eventWhen(ev, today) {
+    const day = new Date(ev.next + "T12:00:00");
+    const gap = Math.round((day - new Date(today + "T12:00:00")) / 86400000);
+    const dayWords = gap === 0 ? "Today" : gap === 1 ? "Tomorrow" : day.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...(gap > 300 ? { year: "numeric" } : {}) });
+    const time = ev.time ? clockWords(ev.time) + (ev.end_time ? "–" + clockWords(ev.end_time) : "") : "All day";
+    return [dayWords, time, REPEAT_WORDS[ev.repeat]].filter(Boolean).join(" · ");
+  }
+  async function loadEvents() {
+    const d = await api("/api/events");
+    eventsState.list = d.events || [];
+    if (!$("event-date").value) $("event-date").value = d.today;
+    $("event-date").min = eventsState.editing ? "" : d.today;
+    $("event-list").innerHTML = eventsState.list.map((ev) => `<div class="item msg" data-id="${esc(ev.id)}"><span><b>${esc(ev.title)}</b><small>${esc(eventWhen(ev, d.today))}</small></span><span class="acts"><button type="button" class="ghost edit">Edit</button><button type="button" class="del" title="Delete">✕</button></span></div>`).join("") || '<p class="muted">Nothing added yet.</p>';
+  }
+  function eventForm(ev) {  // fill the form to change an event, or clear it (ev = null)
+    eventsState.editing = ev ? ev.id : null;
+    $("event-title").value = ev ? ev.title : "";
+    if (ev) $("event-date").value = ev.repeat === "none" ? ev.date : ev.next;
+    $("event-date").min = "";
+    $("event-time").value = ev ? ev.time : "";
+    $("event-end").value = ev ? ev.end_time : "";
+    $("event-repeat").value = ev ? ev.repeat : "none";
+    $("event-heading").textContent = ev ? "Change this event" : "Add an event";
+    $("event-save").textContent = ev ? "Save changes" : "Add event";
+    $("event-cancel").classList.toggle("hidden", !ev);
+    if (ev) $("event-form").scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+  $("event-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const body = { title: $("event-title").value, date: $("event-date").value, time: $("event-time").value, end_time: $("event-end").value, repeat: $("event-repeat").value };
+    const btn = $("event-save"); btn.disabled = true;
+    try {
+      if (eventsState.editing) await api(`/api/events/${encodeURIComponent(eventsState.editing)}`, { method: "PUT", json: body });
+      else await api("/api/events", { method: "POST", json: body });
+      toast(eventsState.editing ? "Saved. The TV shows it within a minute." : "Added. The TV shows it within a minute.");
+      eventForm(null);
+      await loadEvents();
+    } catch (err) { toast(err.message, true); }
+    btn.disabled = false;
+  });
+  $("event-cancel").addEventListener("click", () => { eventForm(null); loadEvents().catch(() => {}); });
+  $("event-list").addEventListener("click", async (e) => {
+    const row = e.target.closest(".item"); if (!row) return;
+    const ev = eventsState.list.find((x) => x.id === row.dataset.id); if (!ev) return;
+    if (e.target.closest(".edit")) { eventForm(ev); return; }
+    if (!e.target.closest(".del")) return;
+    if (ev.repeat !== "none" && !(await confirmAction(`Delete "${ev.title}" and all its repeats?`))) return;
+    try { await api(`/api/events/${encodeURIComponent(ev.id)}`, { method: "DELETE" }); if (eventsState.editing === ev.id) eventForm(null); await loadEvents(); } catch (err) { toast(err.message, true); }
+  });
 
   // ---------- to-do --------------------------------------------------------------------------
   async function loadTodo() {

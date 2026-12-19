@@ -62,6 +62,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .item.cal { grid-template-columns: 1fr 3.2rem auto; }
 .item.msg { grid-template-columns: 1fr auto; margin-top: 0.5rem; }
 .item.msg small { display: block; color: var(--text-2); font-size: 0.8rem; margin-top: 0.15rem; }
+.item .acts { display: flex; gap: 0.4rem; align-items: center; }
+.item .acts .edit { padding: 0.3rem 0.7rem; min-height: auto; }
 .item.cal .url { grid-column: 1 / -1; }
 .item.stock { grid-template-columns: 6rem 1fr auto; }
 .item.cd { grid-template-columns: 1fr 9rem 3.5rem auto; }

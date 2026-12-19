@@ -234,6 +234,23 @@ check("pages: too-short page time rejected", badPages.status === 422 && /pages.s
 const okPages = await api("/api/settings", { method: "PUT", json: { config: { pages: { cycle: true, seconds: 15, list: ["news", "bogus", "weather", "home", "photos", "family", "sports", "markets", "cameras"] }, news: { video: "abc", page_images: true } } } });
 const pagesCfg = (await api("/api/config")).data.pages;
 check("pages: unknown names dropped, home first, pages in their fixed order", okPages.status === 200 && pagesCfg.list.join() === "home,weather,photos,family,sports,news,markets" && pagesCfg.seconds === 15, JSON.stringify(pagesCfg));
+// ---- events added from the phone: stored here, shown with the published calendars ----
+for (const old of (await api("/api/events")).data.events.filter((e) => /^Check /.test(e.title))) await api(`/api/events/${old.id}`, { method: "DELETE" });  // left by a stopped run
+const evInfo = (await api("/api/events")).data;
+const evBad = [];
+for (const json of [{ title: "", date: evInfo.today }, { title: "x", date: "not a day" }, { title: "x", date: evInfo.today, time: "10:00", end_time: "09:00" }, { title: "x", date: "2020-01-01" }]) evBad.push(await api("/api/events", { method: "POST", json }));
+check("events: no name, a bad day, an end before the start, or a day already past is refused with a reason", evBad.every((r) => r.status === 422 && r.data.detail) && /passed/.test(evBad[3].data.detail), evBad.map((r) => r.status + " " + (r.data.detail || "")).join(" | "));
+const evAdd = await api("/api/events", { method: "POST", json: { title: "Check recital", date: evInfo.today, time: "", end_time: "", repeat: "weekly" } });
+const waitForCalendar = async (test) => { for (let i = 0; i < 20; i++) { const d = (await api("/api/calendar")).data.data; if (test(d)) return d; await new Promise((r) => setTimeout(r, 250)); } return (await api("/api/calendar")).data.data; };
+const calWith = await waitForCalendar((d) => d.days[0].events.some((e) => e.title === "Check recital"));
+const calEv = calWith.days[0].events.find((e) => e.title === "Check recital") || {};
+const calLegend = calWith.calendars.find((c) => c.name === "Added here") || {};
+check("events: one added from the phone is on the TV's calendar today, all day, in its own colour, and again a week later", evAdd.status === 200 && evAdd.data.id && calEv.all_day === true && calEv.calendar === "Added here" && /^#[0-9a-f]{6}$/i.test(calLegend.color || "") && calEv.color === calLegend.color && !calWith.calendars.slice(0, -1).some((c) => c.color === calLegend.color) && (calWith.days.length < 8 || calWith.days[7].events.some((e) => e.title === "Check recital")), JSON.stringify({ calEv, calLegend, days: calWith.days.length }));
+const evPut = await api(`/api/events/${evAdd.data.id}`, { method: "PUT", json: { title: "Check concert", date: evInfo.today, time: "", end_time: "", repeat: "none" } });
+const calChanged = await waitForCalendar((d) => d.days[0].events.some((e) => e.title === "Check concert"));
+const evList = (await api("/api/events")).data.events;
+check("events: changing one updates the TV and the phone's list (no longer repeating)", evPut.status === 200 && calChanged.days[0].events.some((e) => e.title === "Check concert") && !calChanged.days.some((d) => d.events.some((e) => e.title === "Check recital")) && evList.some((e) => e.id === evAdd.data.id && e.title === "Check concert" && e.next === evInfo.today && e.repeat === "none"), JSON.stringify(evList));
+check("events: changing one that is gone says so", (await api("/api/events/nope", { method: "PUT", json: { title: "x", date: evInfo.today } })).status === 404);
 // ---- markets page: snapshot, validation, search, update now ----
 const mkEnv = (await api("/api/markets")).data;
 const mkCorn = ((mkEnv.data || {}).items || []).find((i) => i.symbol === "ZC=F") || {};
@@ -363,6 +380,29 @@ await page.waitForTimeout(800);
 const todoText = await page.textContent("#todo-items");
 check("to-do added from the page", todoText.includes("Walk the dog"));
 await page.screenshot({ path: process.env.SHOT_MANAGE || "manage.png", fullPage: false });
+// events tab on the phone: add, change, delete
+await page.goto(base + "/manage#events", { waitUntil: "load" });
+await page.waitForSelector("#event-list .item");
+const evDay = await page.inputValue("#event-date");
+await page.fill("#event-title", "Check picnic");
+await page.fill("#event-time", "23:58");
+await page.selectOption("#event-repeat", "yearly");
+await page.click("#event-save");
+await page.waitForSelector('#event-list .item:has-text("Check picnic")');
+const evRow = await page.textContent('#event-list .item:has-text("Check picnic")');
+check("events tab: the form starts on today; a new event joins the list with its day, time and repeat", evDay === evInfo.today && /Today · 11:58 PM · every year/.test(evRow) && (await page.inputValue("#event-title")) === "", evRow);
+await page.click('#event-list .item:has-text("Check picnic") .edit');
+const evEditing = { heading: await page.textContent("#event-heading"), title: await page.inputValue("#event-title"), time: await page.inputValue("#event-time"), repeat: await page.inputValue("#event-repeat"), cancel: await page.isVisible("#event-cancel") };
+await page.fill("#event-title", "Check barbecue");
+await page.fill("#event-end", "23:59");
+await page.click("#event-save");
+await page.waitForSelector('#event-list .item:has-text("Check barbecue")');
+const evRow2 = await page.textContent('#event-list .item:has-text("Check barbecue")');
+check("events tab: Edit fills the form, and saving changes the event in place", evEditing.heading === "Change this event" && evEditing.title === "Check picnic" && evEditing.time === "23:58" && evEditing.repeat === "yearly" && evEditing.cancel && /11:58 PM–11:59 PM/.test(evRow2) && (await page.locator('#event-list .item:has-text("Check picnic")').count()) === 0 && (await page.textContent("#event-heading")) === "Add an event", JSON.stringify(evEditing) + evRow2);
+page.once("dialog", (d) => d.accept());
+await page.click('#event-list .item:has-text("Check barbecue") .del');
+await page.waitForFunction(() => !document.querySelector("#event-list").textContent.includes("Check barbecue"));
+check("events tab: deleting a repeating event asks first, then removes it", !(await api("/api/events")).data.events.some((e) => e.title === "Check barbecue"));
 await page.goto(base + "/manage?kiosk=1#todo", { waitUntil: "load" });
 await page.waitForTimeout(800);
 await page.focus("#todo-input");
@@ -398,6 +438,8 @@ await tv.routeWebSocket(/127\.0\.0\.1:8655\/api\/stream/, (ws) => {
 await tv.goto(base + "/", { waitUntil: "load" });
 await tv.waitForTimeout(2500); await tv.keyboard.press("Escape");
 check("Globe button is on the TV menu", await tv.$eval("#globe-btn", (el) => !el.classList.contains("hidden")));
+const tvAgenda = await tv.evaluate(() => ({ agenda: document.getElementById("agenda").textContent, legend: document.getElementById("cal-legend").textContent }));
+check("events: the TV lists the added event with the others and names its calendar in the legend", /Check concert/.test(tvAgenda.agenda) && /Added here/.test(tvAgenda.legend) && /Work/.test(tvAgenda.legend), JSON.stringify(tvAgenda.legend));
 const clockInfo = await tv.evaluate(async () => { await document.fonts.ready; return { led: document.body.classList.contains("clock-led"), font: document.fonts.check("40px DSEG7"), time: document.getElementById("clock-time").textContent, ghost: document.getElementById("clock-ghost").textContent, date: document.getElementById("clock-date").textContent }; });
 const nextInfo = await tv.evaluate(() => ({ hidden: document.getElementById("clock-next").classList.contains("blank"), text: document.getElementById("clock-next").textContent, dot: document.getElementById("health-dot").className, title: document.getElementById("health-dot").title }));
 check("what's next strip shows the live game or the next event", !nextInfo.hidden && /LIVE Chiefs|Lunch|in \d+ [mh]|Tomorrow/.test(nextInfo.text), JSON.stringify(nextInfo));
@@ -588,6 +630,9 @@ const pkgGone = await api("/api/packages/1Z999AA10123456784", { method: "DELETE"
 check("package removed", pkgGone.status === 200 && !(await api("/api/packages")).data.data.items.some((p) => p.number === "1Z999AA10123456784"));
 const gone = await api(`/api/messages/${posted.data.id}`, { method: "DELETE" });
 check("message removed", gone.status === 200 && !(await api("/api/messages")).data.data.items.some((m) => m.id === posted.data.id));
+const evGone = await api(`/api/events/${evAdd.data.id}`, { method: "DELETE" });
+const calAfter = await waitForCalendar((d) => !d.days.some((day) => day.events.some((e) => /^Check /.test(e.title))));
+check("events: deleting one takes it off the TV, and the legend entry goes with the last one", evGone.status === 200 && !calAfter.days.some((day) => day.events.some((e) => /^Check /.test(e.title))) && !calAfter.calendars.some((c) => c.name === "Added here"), JSON.stringify(calAfter.calendars));
 // cleanup to-do + note
 for (const i of (await api("/api/todo")).data.data.items) await api(`/api/todo/${i.id}`, { method: "DELETE" });
 await api("/api/notes", { method: "PUT", json: { text: "" } });
