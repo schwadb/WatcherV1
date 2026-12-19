@@ -899,9 +899,35 @@ the Music tab removes the connection.
 ## Updating later
 
 System tab → **Update to latest version**. It downloads the newest code,
-installs any new packages and restarts. (By hand: `cd ~/WatcherV1 && git pull`,
-then `cd dashboard && bash deploy/install.sh`.) The TV notices the restart and
-loads the new page by itself within a minute.
+installs the packages that version was tested with, and restarts. The TV
+notices the restart and loads the new page by itself within a minute. If the
+button says "Already up to date", it is.
+
+By hand, at the computer: `cd ~/WatcherV1 && git pull`, then
+`cd dashboard && bash deploy/packages.sh && sudo systemctl restart dashboard`.
+
+What keeps an update safe:
+
+- **Packages are pinned and checked.** `requirements.lock` lists the exact
+  version of every Python package, each with a checksum. A download that does
+  not match is refused. (On a Python the tested set does not support, the
+  installer says so and falls back to the newest compatible versions.)
+- **Add-ons are checked where they can be.** The tunnel program is compared
+  with the checksum published for it and thrown away if it differs. The camera
+  bridge is built from one named version; the first install writes down exactly
+  which code that was, and a later install refuses to build if the same version
+  name has been pointed at different code. The globe follows its newest
+  version; each update writes down the old and new one and prints the command
+  that goes back. These notes are in `~/.local/share/watcher-dashboard/pins`.
+- **Last night's backup** (System tab → Backups) is there if an update goes
+  badly.
+
+**The computer's own updates** (Omarchy/Arch: `sudo pacman -Syu`, or the
+Update item in the Omarchy menu) are not run by the dashboard, on purpose: a
+system update has changed how the desktop works before, and it is better done
+when you can look at the TV afterwards. Once a month is a good rhythm. If the
+dashboard does not come back the way it was, run `bash deploy/install.sh` again
+from `~/WatcherV1/dashboard`; it is safe to repeat.
 
 ## For developers
 
@@ -910,7 +936,8 @@ end, no build step. Leaflet is vendored under `static/vendor/`. `config.yaml`
 is git-ignored; `config.example.yaml` is the template.
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+python3 -m venv .venv && bash deploy/packages.sh      # the tested package versions (requirements.lock)
+bash tools/relock.sh                                # refresh requirements.lock (needs uv)
 .venv/bin/python tools/make_sample_photos.py        # three sample photos
 DASHBOARD_MOCK=1 .venv/bin/uvicorn app.main:app --port 8080   # sample data, no network needed
 bash tools/smoke.sh                                 # checks every /api/* endpoint

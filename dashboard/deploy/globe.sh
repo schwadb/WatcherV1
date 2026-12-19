@@ -16,6 +16,7 @@ APP_DIR="${GLOBE_DIR:-$HOME/Applications/gods-eye-view}"
 NODE_DIR="${GLOBE_NODE_DIR:-$HOME/.local/share/watcher-dashboard/node}"
 NODE_DIST="${GLOBE_NODE_DIST:-https://nodejs.org/dist/latest-v24.x}"
 PORT="${GLOBE_PORT:-4173}"
+PINS="${WATCHER_PINS:-$HOME/.local/share/watcher-dashboard/pins}"   # which exact code each installed version was
 
 say() { echo "[globe] $*"; }
 
@@ -56,12 +57,31 @@ fetch_node() {
 cmd_install() {
   for tool in git curl tar xz; do command -v "$tool" >/dev/null 2>&1 || { say "$tool is missing; install it first (Arch: sudo pacman -S $tool)"; exit 1; }; done
   mkdir -p "$(dirname "$APP_DIR")"
+  local before="" after=""
   if [ -d "$APP_DIR/.git" ]; then
-    say "updating $APP_DIR"
-    git -C "$APP_DIR" pull --ff-only --quiet || say "could not fast-forward; keeping the current version"
+    before="$(git -C "$APP_DIR" rev-parse HEAD 2>/dev/null || true)"
+    if [ -n "${GLOBE_COMMIT:-}" ]; then
+      say "moving $APP_DIR to the chosen version ${GLOBE_COMMIT:0:12}"
+      git -C "$APP_DIR" fetch --quiet --depth 1 origin "$GLOBE_COMMIT" && git -C "$APP_DIR" -c advice.detachedHead=false checkout --quiet "$GLOBE_COMMIT" || { say "that version could not be fetched; keeping the current one"; }
+    else
+      say "updating $APP_DIR"
+      git -C "$APP_DIR" pull --ff-only --quiet || say "could not fast-forward; keeping the current version"
+    fi
   else
     say "downloading God's Eye View into $APP_DIR (about 450 MB with its packages)"
     git clone --depth 1 --quiet "$REPO" "$APP_DIR"
+    if [ -n "${GLOBE_COMMIT:-}" ]; then
+      git -C "$APP_DIR" fetch --quiet --depth 1 origin "$GLOBE_COMMIT" && git -C "$APP_DIR" -c advice.detachedHead=false checkout --quiet "$GLOBE_COMMIT" || { say "the chosen version ${GLOBE_COMMIT:0:12} could not be fetched"; exit 1; }
+    fi
+  fi
+  # Write down exactly which code is installed, so a later update shows what changed and can be undone.
+  after="$(git -C "$APP_DIR" rev-parse HEAD)"
+  mkdir -p "$(dirname "$PINS")"
+  if [ "$before" != "$after" ]; then
+    echo "globe $(date +%Y-%m-%d) $after${before:+ (was $before)}" >> "$PINS"
+    [ -n "$before" ] && say "updated from ${before:0:12} to ${after:0:12} (to go back: GLOBE_COMMIT=$before bash deploy/globe.sh install)" || say "installed version ${after:0:12}"
+  else
+    say "already at version ${after:0:12}"
   fi
   local bin
   if ! bin="$(node_bin)"; then fetch_node; bin="$NODE_DIR/bin"; fi

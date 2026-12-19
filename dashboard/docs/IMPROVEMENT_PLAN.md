@@ -109,6 +109,25 @@ security and operations).
 - Not tested on the real TV: the window restart uses the same close and open
   commands as the System tab's Desktop and Dashboard buttons, which are in daily use.
 
+**19 December 2026: S9 is done as far as it can be from here.**
+
+- Python packages: `requirements.lock` pins all 30 packages with checksums; the
+  installer and the Update button install from it. `tools/relock.sh` refreshes it.
+- The Update button now restarts whenever the running code is older than the code on
+  disk (it used to say "Already up to date" after a hand-made `git pull` and keep
+  running the old code), and shows why when it fails.
+- Tunnel program: still the newest release (it faces the internet, so it should get
+  security fixes), now compared with the checksum published for that release.
+- Camera bridge: the exact code behind the pinned version is written down at the
+  first install and must be the same at every later one.
+- Globe: every update writes down the old and new version and how to go back.
+- Not done: writing the camera bridge's and the globe's exact code ids into this
+  repository ahead of time. That needs a look at those two projects, which this
+  session was not allowed to read. The write-down-at-first-install check covers a
+  version changing later, not a first download that is already wrong.
+- Left as it is: Microsoft's .NET installer script and Node.js are fetched over
+  https from their makers (Node.js is checked against its published checksums).
+
 Answers to the open questions: remote access is off; the TV is an LCD/LED Toshiba, so
 burn-in is not a concern; the family features wanted are chores and adding events.
 

@@ -15,6 +15,7 @@ VERSION="${NEOLINK_VERSION:-v1.2.6}"   # the release the dashboard was tested wi
 REPO="${NEOLINK_REPO:-https://github.com/borexola/neolink.net.git}"
 BIN_DIR="${CAMERA_BRIDGE_DIR:-$HOME/.local/share/watcher-dashboard/neolink}"
 WORK_ROOT="${CAMERA_BUILD_DIR:-$HOME/.cache/watcher-dashboard}"
+PINS="${WATCHER_PINS:-$HOME/.local/share/watcher-dashboard/pins}"   # which exact code each installed version was
 DOTNET_INSTALL="${DOTNET_INSTALL_URL:-https://dot.net/v1/dotnet-install.sh}"
 
 say() { echo "[cameras] $*"; }
@@ -43,12 +44,27 @@ cmd_install() {
   say "downloading Neolink.NET $VERSION"
   git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$VERSION" "$REPO" "$work/src"
 
+  # A version name can be pointed at different code later. The first install writes down exactly which
+  # code "$VERSION" was; from then on the same version name must be the same code, or nothing is built.
+  local commit known
+  commit="$(git -C "$work/src" rev-parse HEAD)"
+  mkdir -p "$(dirname "$PINS")"
+  known="$(grep -E "^neolink $VERSION " "$PINS" 2>/dev/null | awk '{print $3}' | head -1 || true)"
+  known="${NEOLINK_COMMIT:-$known}"
+  if [ -n "$known" ] && [ "$known" != "$commit" ]; then
+    say "Neolink.NET $VERSION is not the same code as when it was first installed here (was ${known:0:12}, now ${commit:0:12})."
+    say "Nothing was built. If the project really re-issued this version, delete the line for it in $PINS and try again."
+    exit 1
+  fi
+  [ -n "$known" ] && say "Neolink.NET $VERSION is the same code as before (${commit:0:12})" || { echo "neolink $VERSION $commit" >> "$PINS"; say "remembering Neolink.NET $VERSION as ${commit:0:12}"; }
+
   say "building the bridge for $r (a few minutes the first time)"
   ( cd "$work/src" && "$DOTNET_ROOT/dotnet" publish src/Neolink.Server/Neolink.Server.csproj -c Release -r "$r" \
       --self-contained true -p:Version="${VERSION#v}" -o "$work/out" -nologo -v quiet ) || { say "the build failed; see the lines above"; exit 1; }
   [ -x "$work/out/neolink.net" ] || { say "the build finished but the program is missing"; exit 1; }
   DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 "$work/out/neolink.net" --version >/dev/null 2>&1 || { say "the new bridge does not start on this computer"; exit 1; }
   echo "$VERSION" > "$work/out/VERSION"
+  echo "$commit" > "$work/out/COMMIT"
 
   mkdir -p "$(dirname "$BIN_DIR")"
   rm -rf "$BIN_DIR.old"

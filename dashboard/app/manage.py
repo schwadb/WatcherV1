@@ -1704,22 +1704,50 @@ async def system_restart(request: Request, background: BackgroundTasks):
     return {"ok": True, "message": "Restarting the dashboard service. The screen comes back in about 10 seconds."}
 
 
+def _git_head() -> str:
+    """The full id of the code on disk ("" when this is not a git checkout)."""
+    code, out = _run(["git", "rev-parse", "HEAD"], timeout=10)
+    return out.strip() if code == 0 else ""
+
+
+def update_plan(before: str, after: str, running: str, pull_ok: bool, packages_ok: bool, changed: list[str]) -> dict[str, Any]:
+    """What to tell the person after pressing Update, and whether to restart. (Pure, so it can be checked.)"""
+    if not pull_ok:
+        return {"ok": False, "restarting": False, "message": "The update could not be downloaded; nothing was changed. The lines below say why."}
+    if not packages_ok:
+        return {"ok": False, "restarting": False, "message": "The new code was downloaded, but a package it needs could not be installed. The dashboard is still running the version it had. Check the internet connection and press Update again."}
+    restart = bool(after) and after != running  # also true when the code was fetched by hand earlier and never started
+    if not restart:
+        return {"ok": True, "restarting": False, "message": "Already up to date."}
+    if before == after:
+        message = "The newest code was already downloaded but not yet in use. Restarting now to use it."
+    else:
+        message = f"Updated from {before[:7] or 'an unknown version'} to {after[:7]}. Restarting now."
+    if any(name.endswith(("deploy/dashboard.service", "deploy/install.sh")) for name in changed):
+        message += " This update also changes how the dashboard is installed: when you are next at the computer, run  bash deploy/install.sh  once in a terminal."
+    return {"ok": True, "restarting": True, "message": message}
+
+
 @router.post("/api/system/update")
 async def system_update(request: Request, background: BackgroundTasks):
     require_pin(request)
+    running = getattr(request.app.state, "code_version", "")
+    before = await asyncio.to_thread(_git_head)
     code, pull = await asyncio.to_thread(_run, ["git", "pull", "--ff-only"])
     log_lines = [f"$ git pull --ff-only\n{pull}"]
-    if code != 0:
-        return JSONResponse({"ok": False, "log": "\n".join(log_lines), "message": "Update failed; nothing was changed."}, status_code=500)
-    pip = str(ROOT / ".venv" / "bin" / "pip")
-    code2, out = await asyncio.to_thread(_run, [pip, "install", "-q", "-r", str(ROOT / "requirements.txt")], 600)
-    log_lines.append(f"$ pip install -r requirements.txt\n{out or 'ok'}")
-    if code2 != 0:
-        return JSONResponse({"ok": False, "log": "\n".join(log_lines), "message": "Code updated but a package failed to install."}, status_code=500)
-    already = "Already up to date" in pull
-    if not already:
+    after = await asyncio.to_thread(_git_head)
+    packages_ok, changed = True, []
+    if code == 0:
+        code2, out = await asyncio.to_thread(_run, ["bash", str(ROOT / "deploy" / "packages.sh")], 900)
+        log_lines.append(f"$ bash deploy/packages.sh\n{out or 'ok'}")
+        packages_ok = code2 == 0
+        if before and after and before != after:
+            _, names = await asyncio.to_thread(_run, ["git", "diff", "--name-only", before, after], 20)
+            changed = names.split()
+    plan = update_plan(before, after, running, code == 0, packages_ok, changed)
+    if plan["restarting"]:
         background.add_task(_exit_soon)
-    return {"ok": True, "log": "\n".join(log_lines), "restarting": not already, "message": "Already up to date." if already else "Updated. Restarting now."}
+    return {**plan, "log": "\n".join(log_lines)}  # always answered in full, so the page can show the lines that say why
 
 
 @router.post("/api/system/reboot")

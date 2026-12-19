@@ -1173,7 +1173,7 @@
     const log = $("action-log");
     try {
       const d = await api(a.path, { method: "POST" });
-      toast(d.message || "Done");
+      toast(d.message || "Done", d.ok === false);
       if (d.log) { log.textContent = d.log; log.classList.remove("hidden"); }
       if (btn.dataset.action === "desktop" || btn.dataset.action === "dashboard") setTimeout(loadSystem, 2500);
     } catch (err) { toast(err.message, true); }

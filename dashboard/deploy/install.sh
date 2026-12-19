@@ -77,7 +77,7 @@ if [ ! -x "$DIR/.venv/bin/python" ]; then
   python3 -m venv "$DIR/.venv"
 fi
 "$DIR/.venv/bin/pip" install --quiet --upgrade pip
-"$DIR/.venv/bin/pip" install --quiet -r "$DIR/requirements.txt"
+bash "$DIR/deploy/packages.sh"
 
 # ---- reboot button -----------------------------------------------------------------------------
 REBOOT_BIN="$(command -v reboot || echo /sbin/reboot)"

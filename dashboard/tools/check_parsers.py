@@ -1150,5 +1150,81 @@ check("phone messages: the topic and server are checked", _hl.validate({"ntfy_to
       and _hl.validate({"ntfy_topic": "", "ntfy_server": "http://insecure.example"}, _BS())[1] != [] and _hl.validate({"ntfy_server": "https://ntfy.example.org/path"}, _BS())[1] != []
       and _hl.validate({"ntfy_server": "https://ntfy.example.org"}, _BS())[0]["ntfy_server"] == "https://ntfy.example.org")
 
+# ---- add-on installers: what is downloaded is checked, and what was installed is written down ---------
+import hashlib as _hash, http.server as _hsrv, re, subprocess as _subp  # noqa: E402
+_dl = Path(_tmp.mkdtemp())
+_fake_cf = b"#!/bin/sh\necho 'cloudflared version 2099.1.0 (built for a test)'\n"
+_arch = {"x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get(_os.uname().machine, "amd64")
+_digest = {"value": "sha256:" + _hash.sha256(_fake_cf).hexdigest()}
+class _Rel(_hsrv.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.startswith("/info"):
+            body = json.dumps({"assets": [{"name": f"cloudflared-linux-{_arch}", **({"digest": _digest["value"]} if _digest["value"] else {})}]}).encode()
+        elif self.path.startswith("/dl/cloudflared-linux-"):
+            body = _fake_cf
+        else:
+            self.send_response(404); self.end_headers(); return
+        self.send_response(200); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+_rel = _hsrv.HTTPServer(("127.0.0.1", 0), _Rel); _thr.Thread(target=_rel.serve_forever, daemon=True).start()
+def _tunnel_install(name):
+    home = _dl / name; home.mkdir()
+    env = {**_os.environ, "HOME": str(home), "PATH": "/usr/bin:/bin", "TUNNEL_BIN_DIR": str(home / "bin"), "TUNNEL_RELEASES": f"http://127.0.0.1:{_rel.server_port}/dl",
+           "TUNNEL_RELEASE_INFO": f"http://127.0.0.1:{_rel.server_port}/info", "no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}
+    r = _subp.run(["bash", str(ROOT / "deploy" / "tunnel.sh"), "install"], env=env, capture_output=True, text=True, timeout=60)
+    return r.returncode, r.stdout + r.stderr, (home / "bin" / "cloudflared").exists(), home
+_c1 = _tunnel_install("good")
+check("tunnel install: a download that matches its published checksum is installed, and the checksum is written beside it",
+      _c1[0] == 0 and _c1[2] and "matches its published checksum" in _c1[1] and _digest["value"][7:] in (_c1[3] / "bin" / "cloudflared.sha256").read_text())
+if not checks[-1]: print("   ", _c1[:3])
+_digest["value"] = "sha256:" + "0" * 64
+_c2 = _tunnel_install("tampered")
+check("tunnel install: a download that does not match is thrown away and nothing is installed", _c2[0] != 0 and not _c2[2] and "does not match" in _c2[1] and not list((_c2[3] / "bin").glob("*")))
+if not checks[-1]: print("   ", _c2[:3])
+_digest["value"] = ""
+_c3 = _tunnel_install("nochecksum")
+check("tunnel install: when no checksum is published the install still works and says it could not be compared", _c3[0] == 0 and _c3[2] and "could not be compared" in _c3[1])
+_rel.shutdown()
+
+_cb = Path(_tmp.mkdtemp())
+_git = lambda *a, cwd=None: _subp.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *a], cwd=cwd, capture_output=True, text=True, check=True)  # noqa: E731
+_src = _cb / "upstream"; (_src / "src" / "Neolink.Server").mkdir(parents=True)
+(_src / "src" / "Neolink.Server" / "Neolink.Server.csproj").write_text("<Project/>")
+_git("init", "-q", "-b", "main", cwd=_src); _git("add", "-A", cwd=_src); _git("commit", "-q", "-m", "one", cwd=_src); _git("tag", "v9.9.9", cwd=_src)
+# a stand-in for Microsoft's installer: it "installs" a dotnet that builds a tiny program
+(_cb / "dotnet-install.sh").write_text('#!/bin/bash\nwhile [ $# -gt 0 ]; do [ "$1" = "--install-dir" ] && dir="$2"; shift; done\nmkdir -p "$dir"\ncat > "$dir/dotnet" <<\'X\'\n#!/bin/bash\n[ "$1" = "--version" ] && { echo 10.0.100; exit 0; }\nwhile [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done\nmkdir -p "$out"; printf \'#!/bin/sh\\nexit 0\\n\' > "$out/neolink.net"; chmod 755 "$out/neolink.net"\nX\nchmod 755 "$dir/dotnet"\n')
+def _cam_install():
+    env = {**_os.environ, "HOME": str(_cb / "home"), "NEOLINK_VERSION": "v9.9.9", "NEOLINK_REPO": str(_src), "DOTNET_INSTALL_URL": "file://" + str(_cb / "dotnet-install.sh"),
+           "CAMERA_BRIDGE_DIR": str(_cb / "home" / "neolink"), "CAMERA_BUILD_DIR": str(_cb / "build"), "WATCHER_PINS": str(_cb / "home" / "pins")}
+    (_cb / "home").mkdir(exist_ok=True)
+    r = _subp.run(["bash", str(ROOT / "deploy" / "cameras.sh"), "install"], env=env, capture_output=True, text=True, timeout=120)
+    return r.returncode, r.stdout + r.stderr
+_k1 = _cam_install()
+_head1 = _git("rev-parse", "HEAD", cwd=_src).stdout.strip()
+_k2 = _cam_install()
+check("camera bridge install: the exact code of the version is written down the first time, and recognised the second time",
+      _k1[0] == 0 and _k2[0] == 0 and "remembering" in _k1[1] and "same code as before" in _k2[1] and (_cb / "home" / "pins").read_text().strip() == f"neolink v9.9.9 {_head1}"
+      and (_cb / "home" / "neolink" / "COMMIT").read_text().strip() == _head1)
+if not checks[-1]: print("   ", _k1, _k2)
+(_src / "extra.txt").write_text("changed after release"); _git("add", "-A", cwd=_src); _git("commit", "-q", "-m", "two", cwd=_src); _git("tag", "-f", "v9.9.9", cwd=_src)
+_k3 = _cam_install()
+check("camera bridge install: if the same version name later points at different code, nothing is built and the installed bridge is left alone",
+      _k3[0] != 0 and "not the same code" in _k3[1] and (_cb / "home" / "neolink" / "COMMIT").read_text().strip() == _head1)
+if not checks[-1]: print("   ", _k3)
+
+_lock = (ROOT / "requirements.lock").read_text()
+_pinned = re.findall(r"^([A-Za-z0-9_.-]+)==([^ \\]+)", _lock, flags=re.M)
+_wanted = [re.split(r"[<>=!~ ]", line, maxsplit=1)[0].lower().replace("_", "-").replace(".", "-") for line in (ROOT / "requirements.txt").read_text().splitlines() if line.strip() and not line.startswith("#")]
+check("packages: the locked list pins every package the dashboard needs, each with a checksum",
+      all(w in {n.lower().replace("_", "-").replace(".", "-") for n, _ in _pinned} for w in _wanted) and _lock.count("--hash=sha256:") >= len(_pinned) and len(_pinned) >= len(_wanted))
+
+_up = _manage.update_plan
+check("update button: new code restarts the dashboard; so does code that was fetched by hand and never started; otherwise it says 'up to date'",
+      _up("aaaaaaa1", "bbbbbbb2", "aaaaaaa1", True, True, [])["restarting"] is True and "from aaaaaaa to bbbbbbb" in _up("aaaaaaa1", "bbbbbbb2", "aaaaaaa1", True, True, [])["message"]
+      and _up("bbbbbbb2", "bbbbbbb2", "aaaaaaa1", True, True, [])["restarting"] is True and _up("bbbbbbb2", "bbbbbbb2", "bbbbbbb2", True, True, []) == {"ok": True, "restarting": False, "message": "Already up to date."})
+check("update button: a failed download or a failed package install does not restart, and says what happened",
+      _up("a", "a", "a", False, True, [])["ok"] is False and _up("a", "b", "a", True, False, []) ["restarting"] is False and "still running" in _up("a", "b", "a", True, False, [])["message"]
+      and "install.sh" in _up("a1", "b2", "a1", True, True, ["dashboard/deploy/dashboard.service"])["message"])
+
 print(f"\n{sum(checks)}/{len(checks)} checks passed")
 sys.exit(0 if all(checks) else 1)

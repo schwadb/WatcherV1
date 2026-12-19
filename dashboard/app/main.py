@@ -329,6 +329,7 @@ async def lifespan(app: FastAPI):
     app.state.camera_install.on_done = partial(cameras_installed, app)
     app.state.camera_monitor = cameras.Monitor(app.state, app.state.client, FIXTURES / "cameras")
     camera_task = asyncio.create_task(app.state.camera_monitor.run(), name="camera-monitor")
+    app.state.code_version = await asyncio.to_thread(manage._git_head)  # which code this run started from
     app.state.backup = backup.BackupState()
     app.state.health = health.Monitor(app)
     await start_sources(app, settings)
