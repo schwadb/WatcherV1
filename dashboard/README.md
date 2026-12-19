@@ -181,6 +181,10 @@ computer's name or IP address) from any device on your Wi-Fi.
 | **System** | Dashboard address, version, free disk, Pi temperature, which keys are set, and buttons to restart, update to the latest version, turn the screen off or on, and reboot |
 
 Changes apply right away; the dashboard page reloads itself when settings change.
+Each card has its own Save button. A card you have changed and not saved yet
+shows "(not saved yet)" on its button, and saving a different card, or looking
+at another tab, leaves what you typed alone. Load the page again to throw
+unsaved changes away.
 
 **On the TV itself:** plug a mouse, keyboard or touchscreen into the Pi, move the
 mouse or touch the screen, and click the **☰** button in the top-right corner. It
@@ -188,6 +192,12 @@ opens a row of buttons (Scores, Music, Map, Globe, Desktop, Settings) and stays 
 you click **☰** again or press Escape. Tap **Settings** (or press `S`) and the same
 settings page opens on the TV with larger buttons, a
 **Back to dashboard** link, and an on-screen keyboard for touchscreens.
+
+**The TV always finds its way back.** A key pressed by accident can't leave the
+screen parked somewhere: the scoreboard, and the music screen when nothing is
+playing, close after ten minutes with nobody touching anything; the map and
+the globe close after thirty; and the settings page opened on the TV goes back
+to the dashboard after ten.
 
 **Clock style:** Settings → Panels → **Clock style** picks the look of the clock:
 seven-segment LED (the default, an amber cockpit readout), neon glow, tactical
@@ -439,6 +449,10 @@ Weather Service text and what to do; the right half is the radar, zoomed in one
 step. A three-note chime plays when it appears. It stays for ten minutes (or
 until someone presses **Esc** or the **Dismiss** button), then the normal
 dashboard comes back. The red banner keeps showing until the alert expires.
+A warning you have put away stays away: it does not take over the screen or
+chime again when the page reloads itself overnight or after a settings change.
+When a warning's end time passes it leaves the screen within a minute, even
+if the internet is down and the dashboard can't check for news of it.
 
 Settings → Weather: turn storm mode off, change how many minutes it stays, or
 turn the chime off. Which alerts trigger it is the `takeover_events` list in
@@ -674,6 +688,8 @@ nothing bright.
 Try it from the System tab with **Screen off now** and **Screen on now**. If
 the TV does not come back on by itself, turn CEC on in the TV's menu or just
 switch the TV on with its remote; the dashboard is already running.
+If a scheduled switch does not work (for example the computer was still
+starting up), the dashboard tries again every five minutes until it does.
 "HDMI control: only dim the page" turns the output switching off and keeps the
 black overlay.
 
@@ -754,6 +770,10 @@ the Music tab removes the connection.
   OpenStreetMap when the photo was scanned; it tries again on the next scan.
   Photos without a recorded date or place (screenshots, scans, pictures sent
   through chat apps) get no caption at all.
+- **The TV says "Waiting for the dashboard to start":** the screen came up
+  before the dashboard's server, or the server is restarting (an update, a
+  crash). The page keeps trying and opens the dashboard by itself; if it
+  stays for more than a minute or two, look at `journalctl -u dashboard -n 50`.
 - **Dashboard closed and you want it back:** desktop icon, app menu, or the
   phone's System tab.
 - **TV does not switch off or on with the schedule:** the Pi 5 has a CEC
@@ -816,7 +836,8 @@ the Music tab removes the connection.
 
 System tab → **Update to latest version**. It downloads the newest code,
 installs any new packages and restarts. (By hand: `cd ~/WatcherV1 && git pull`,
-then `cd dashboard && bash deploy/install.sh`.)
+then `cd dashboard && bash deploy/install.sh`.) The TV notices the restart and
+loads the new page by itself within a minute.
 
 ## For developers
 

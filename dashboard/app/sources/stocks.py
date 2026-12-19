@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, time as dtime
+from datetime import datetime, time as dtime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -30,9 +30,24 @@ def market_open(now: datetime | None = None) -> bool:
     return dtime(9, 30) <= now.time() <= dtime(16, 0)
 
 
-def interval_seconds(settings: Settings) -> float:
-    key = "refresh_minutes_open" if market_open() else "refresh_minutes_closed"
-    return float(settings.cfg["stocks"][key]) * 60
+def seconds_to_bell(now: datetime | None = None) -> float:
+    """Seconds until the next opening or closing bell (9:30 or 16:00 Eastern, Mon-Fri)."""
+    now = (now or datetime.now(tz=NY)).astimezone(NY)
+    for ahead in range(8):
+        day = now.date() + timedelta(days=ahead)
+        if day.weekday() >= 5:
+            continue
+        for bell in (dtime(9, 30), dtime(16, 0)):
+            at = datetime.combine(day, bell, NY)
+            if at > now:
+                return (at - now).total_seconds()
+    return 86400.0
+
+
+def interval_seconds(settings: Settings, now: datetime | None = None) -> float:
+    """The open or closed refresh time, cut short at the bell so the first quotes of the day are not late."""
+    key = "refresh_minutes_open" if market_open(now) else "refresh_minutes_closed"
+    return min(float(settings.cfg["stocks"][key]) * 60, seconds_to_bell(now) + 5)
 
 
 def parse_quote(symbol: str, name: str, raw: dict[str, Any]) -> dict[str, Any]:

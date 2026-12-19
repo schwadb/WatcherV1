@@ -68,6 +68,34 @@ def parse(raw: dict[str, Any], now: datetime | None = None, takeover_events: lis
     return {"alerts": alerts[:MAX_SHOWN], "count": len(alerts), "top": alerts[0] if alerts else None, "takeover": takeover}
 
 
+def current(data: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
+    """The saved alerts without the ones that have ended since they were fetched.
+
+    The list is kept across restarts and through internet outages, so without this a warning from
+    last night could come back and take over the screen.
+    """
+    if not isinstance(data, dict):
+        return data
+    now = now or datetime.now(timezone.utc)
+
+    def over(alert: dict[str, Any]) -> bool:
+        ends = _dt(alert.get("ends"))
+        try:
+            return bool(ends and ends < now)
+        except TypeError:  # a time with no zone can't be compared; keep the alert
+            return False
+
+    listed = [a for a in data.get("alerts") or [] if isinstance(a, dict)]
+    kept = [a for a in listed if not over(a)]
+    takeover = data.get("takeover")
+    if not isinstance(takeover, dict) or over(takeover):
+        takeover = next((a for a in kept if a.get("takeover")), None)
+    if len(kept) == len(listed) and takeover is data.get("takeover"):
+        return data
+    count = max(len(kept), int(data.get("count") or 0) - (len(listed) - len(kept)))
+    return {**data, "alerts": kept, "count": count, "top": kept[0] if kept else None, "takeover": takeover}
+
+
 async def fetch(client: httpx.AsyncClient, settings: Settings) -> dict[str, Any]:
     loc = settings.cfg["location"]
     resp = await client.get(API, params={"point": f"{loc['lat']},{loc['lon']}"}, headers=HEADERS, timeout=20)

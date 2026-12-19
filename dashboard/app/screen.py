@@ -29,7 +29,8 @@ class DisplayState:
     last_result: str | None = None
     last_run: float | None = None
     enabled: bool = False
-    available: bool = True         # False once the script reports no display tool
+    available: bool = True         # False while the script reports no display tool (tried again every few minutes)
+    retry_at: float = 0.0          # after a failed run, don't try again before this time
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def summary(self) -> dict:
@@ -259,26 +260,50 @@ def set_autostart(enabled: bool, port: int, home: Path | None = None) -> str:
     return f"dashboard will open at login ({how})" if enabled else f"dashboard will not open at login ({how} entry removed; the launcher still works)"
 
 
+RETRY_SECONDS = 300  # a failed screen command is tried again this often until it works
+
+
+async def schedule_step(state: DisplayState, settings: Settings, now: float | None = None) -> None:
+    """One look at the schedule: if the wanted state changed (or at startup), run the script once.
+
+    A run that fails is tried again every few minutes. It used to be given up on until the next
+    restart, so a server that started before the desktop was ready never switched the screen again.
+    """
+    now = time.time() if now is None else now
+    wanted = schedule_enabled(settings)
+    if wanted and not state.available and now >= state.retry_at:
+        state.available = True  # the display may be reachable by now
+    state.enabled = wanted and state.available
+    if not state.enabled:
+        if not wanted:
+            state.last_desired = None
+        return
+    desired = desired_mode(settings)
+    if desired == state.last_desired or now < state.retry_at:  # edge-triggered so a manual override holds until the next change
+        return
+    if desired == "off" and not await dashboard_window_running():
+        state.last_desired = desired
+        log.info("screen schedule: skipping 'off' because the desktop is in use")
+        return
+    first_try = state.retry_at == 0
+    ok, result = await run_screen(state, desired)
+    if ok:
+        state.last_desired, state.retry_at = desired, 0.0
+        log.info("screen schedule -> %s: ok", desired)
+    else:
+        state.retry_at = now + RETRY_SECONDS
+        (log.info if first_try else log.debug)("screen schedule -> %s did not work (%s); trying again every %d minutes", desired, result, RETRY_SECONDS // 60)
+
+
 async def display_scheduler(app) -> None:
-    """Every 30 s: if the schedule's desired state changed (or at startup), run the script once."""
+    """Every 30 s, follow the screen on/off schedule."""
     state: DisplayState = app.state.display
     while True:
         try:
             settings: Settings = app.state.settings
             if not settings.mock:
                 await tidy_windows()
-            state.enabled = schedule_enabled(settings) and state.available
-            if state.enabled:
-                desired = desired_mode(settings)
-                if desired != state.last_desired:  # edge-triggered so a manual override holds until the next change
-                    state.last_desired = desired
-                    if desired == "off" and not await dashboard_window_running():
-                        log.info("screen schedule: skipping 'off' because the desktop is in use")
-                    else:
-                        ok, result = await run_screen(state, desired)
-                        log.info("screen schedule -> %s: %s", desired, result if not ok else "ok")
-            else:
-                state.last_desired = None
+            await schedule_step(state, settings)
         except Exception as exc:  # noqa: BLE001
             log.warning("screen scheduler: %s", exc)
         await asyncio.sleep(30)

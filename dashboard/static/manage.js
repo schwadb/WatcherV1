@@ -376,12 +376,28 @@
   const stockSymbols = () => [...$("stock-list").children].map((r) => r.querySelector(".sym").value.trim().toUpperCase()).filter(Boolean);
   const feedUrls = () => [...$("feed-list").children].map((r) => r.querySelector(".url").value.trim()).filter(Boolean);
 
-  async function loadSettings() {
-    settings = await api("/api/settings");
-    const c = settings.config;
+  // Cards with changes that have not been saved yet. A card is remembered as it was when it was first
+  // touched after a load; while any card differs from that, the page is not filled in again (saving one
+  // card, or coming back to this tab, used to throw away what was typed in the others).
+  const cardsAsLoaded = new Map();
+  const cardNow = (form) => { try { return JSON.stringify(collect(form.dataset.section, form)); } catch (err) { return null; } };
+  const settingsForms = () => [...document.querySelectorAll("form[data-section]")];
+  const unsavedCards = () => settingsForms().filter((f) => cardsAsLoaded.has(f.dataset.section) && cardsAsLoaded.get(f.dataset.section) !== cardNow(f));
+  const markUnsaved = () => { const open = unsavedCards(); settingsForms().forEach((f) => f.classList.toggle("unsaved", open.includes(f))); };
+  function showSettingsNotes() {  // the parts of the page that are not something you type: warnings, and which keys are set
     const warn = $("settings-warnings");
     warn.textContent = (settings.warnings || []).join("\n");
     warn.classList.toggle("hidden", !(settings.warnings || []).length);
+    document.querySelectorAll("[data-secret]").forEach((el) => { const s = settings.secrets[el.dataset.secret]; el.textContent = s && s.set ? `currently: ${s.hint}` : "not set"; });
+  }
+  async function loadSettings() {
+    const fresh = await api("/api/settings");
+    if (settings && unsavedCards().length) { settings = { ...settings, warnings: fresh.warnings, secrets: fresh.secrets }; showSettingsNotes(); markUnsaved(); return; }
+    settings = fresh;
+    cardsAsLoaded.clear();
+    settingsForms().forEach((f) => f.classList.remove("unsaved"));
+    const c = settings.config;
+    showSettingsNotes();
     $("tz-list").innerHTML = settings.timezones.map((t) => `<option value="${esc(t)}">`).join("");
     const forms = Object.fromEntries([...document.querySelectorAll("form[data-section]")].map((f) => [f.dataset.section, f]));
     const f = forms.location;
@@ -432,7 +448,6 @@
     setField(p, "photos.max_upload_mb", c.photos.max_upload_mb); setField(p, "todo.max_items", c.todo.max_items);
     const d = forms.display;
     for (const k of ["screen_off", "screen_on", "dim_from", "dim_level", "night_mode", "night_from", "night_to", "reload_at", "control", "start_at_login", "locked_kiosk", "stop_idle_lock"]) setField(d, "display." + k, c.display[k]);
-    document.querySelectorAll("[data-secret]").forEach((el) => { const s = settings.secrets[el.dataset.secret]; el.textContent = s && s.set ? `currently: ${s.hint}` : "not set"; });
   }
 
   function collect(section, form) {
@@ -457,6 +472,11 @@
     }
     return {};
   }
+  settingsForms().forEach((form) => {
+    const remember = () => { if (!cardsAsLoaded.has(form.dataset.section)) cardsAsLoaded.set(form.dataset.section, cardNow(form)); };
+    for (const kind of ["focusin", "pointerdown", "keydown"]) form.addEventListener(kind, remember, true);
+    for (const kind of ["input", "change", "click"]) form.addEventListener(kind, () => setTimeout(markUnsaved, 0));
+  });
   document.querySelectorAll("form[data-section]").forEach((form) => form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const btn = form.querySelector("button[type=submit]");
@@ -465,8 +485,10 @@
       const body = collect(form.dataset.section, form);
       const r = await api("/api/settings", { method: "PUT", json: body });
       if (body.secrets && body.secrets.DASHBOARD_PIN) $("no-pin").classList.add("hidden");
-      toast(r.autostart ? `Saved. ${r.autostart}.` : "Saved. The dashboard updates by itself.");
       form.querySelectorAll('input[type=text][name]').forEach((el) => { if (form.dataset.section === "secrets") el.value = ""; });
+      cardsAsLoaded.delete(form.dataset.section);  // this card is saved
+      const others = unsavedCards().length;
+      toast((r.autostart ? `Saved. ${r.autostart}.` : "Saved. The dashboard updates by itself.") + (others ? ` ${others === 1 ? "One other card still has" : `${others} other cards still have`} changes that are not saved.` : ""));
       await loadSettings();
     } catch (err) { toast(err.message, true); }
     btn.disabled = false;
@@ -681,7 +703,9 @@
   function fmtGameTime(iso) { const d = new Date(iso); const today = new Date().toDateString() === d.toDateString(); const t = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); return today ? t : `${d.toLocaleDateString("en-US", { weekday: "short" })} ${t}`; }
   function gameRow(g) {
     const side = (t, opp) => { const won = g.state === "post" && t.winner, lost = g.state === "post" && !t.winner && opp.winner; return `<div class="team${won ? " winner" : ""}${lost ? " lost" : ""}">${t.logo ? `<img src="${esc(t.logo)}" alt="">` : ""}${t.rank ? `<span class="rank">${t.rank}</span>` : ""}<span class="nm">${esc(t.name)}</span><span class="rec">${esc(t.record)}</span>${g.state === "in" && g.situation && g.situation.possession === t.id ? '<span class="poss">●</span>' : ""}</div><div class="sc">${g.state === "pre" ? "" : (t.score ?? "")}</div>`; };
-    const when = g.state === "pre" ? fmtGameTime(g.date) : esc(g.detail);
+    const noTime = g.state === "pre" && (g.time_tbd || /T00:00:00$/.test(g.date || ""));  // a day but no start time yet: never "12:00 AM"
+    const gameDay = () => { const d = new Date(g.date); return new Date().toDateString() === d.toDateString() ? "" : d.toLocaleDateString("en-US", { weekday: "short" }); };
+    const when = esc(noTime ? [gameDay(), !g.time_tbd && g.detail ? g.detail : "Time not set yet"].filter(Boolean).join(" · ") : g.state === "pre" ? fmtGameTime(g.date) : g.detail);
     const extra = g.state === "in" && g.situation && g.situation.down ? ` · ${esc(g.situation.down)}` : g.state === "pre" && g.odds ? ` · ${esc(g.odds)}` : "";
     return `<div class="game ${g.state === "in" ? "live" : ""}${g.mine ? " mine" : ""}">${side(g.away, g.home)}${side(g.home, g.away)}<div class="status"><span class="when">${when}${extra}</span><span>${esc(g.tv || "")}</span></div></div>`;
   }
@@ -741,6 +765,7 @@
 
   // ---------- God's Eye View globe: install it, start it with the computer --------------------
   let globeApp = null, globePoll = null;
+  let globeSeenInstall = null;
   async function loadGlobe() {
     const line = $("globe-status"), log = $("globe-log");
     try {
@@ -762,7 +787,10 @@
       if (show) { log.textContent = inst.log.join("\n"); log.scrollTop = log.scrollHeight; }
       clearTimeout(globePoll);
       if (inst.running) globePoll = setTimeout(loadGlobe, 3000);
-      else if (inst.finished && inst.exit_code === 0 && !globeApp.enabled) setTimeout(loadSettings, 1500);  // the install flips the TV button on
+      else if (inst.finished && inst.exit_code === 0 && !globeApp.enabled && globeSeenInstall !== inst.finished) {
+        globeSeenInstall = inst.finished;  // once per install: with the button switched off again this used to reload the page for ever
+        setTimeout(() => loadSettings().catch(() => {}), 1500);  // the install flips the TV button on
+      }
     } catch (err) { line.textContent = err.message; }
   }
   $("globe-install").addEventListener("click", async () => {
@@ -1085,6 +1113,9 @@
     document.addEventListener("focusin", (e) => {
       const t = e.target;
       if (!on || !(t.matches("input[type=text], input[type=password], input[type=number], textarea, input:not([type])"))) return;
+      // A number box throws away "96." and "-" while they are being typed, so "-96.7" came out as "7".
+      // On the TV it becomes a plain box that takes digits one key at a time; the server still checks the number.
+      if (t.type === "number") { t.type = "text"; t.inputMode = "decimal"; }
       kbdTarget = t;
       $("kbd").classList.remove("hidden");
       document.body.classList.add("kiosk-kbd");
@@ -1092,9 +1123,18 @@
     });
   }
 
+  // On the TV (opened with the S key or the menu) the settings page goes back to the dashboard after
+  // ten minutes with nobody touching it, so a stray key press can't leave the TV parked here.
+  function returnWhenIdle() {
+    const LIMIT = 10 * 60000;
+    let last = Date.now();
+    for (const kind of ["pointerdown", "mousemove", "keydown", "touchstart", "wheel", "input"]) window.addEventListener(kind, () => { last = Date.now(); }, { passive: true, capture: true });
+    setInterval(() => { if (Date.now() - last > LIMIT) location.href = "/"; }, 30000);
+  }
+
   // ---------- boot ---------------------------------------------------------------------------
   async function boot() {
-    if (KIOSK) { document.body.classList.add("kiosk"); $("back").classList.remove("hidden"); enableKeyboard(); }
+    if (KIOSK) { document.body.classList.add("kiosk"); $("back").classList.remove("hidden"); enableKeyboard(); returnWhenIdle(); }
     await start();
   }
   async function start() {

@@ -99,6 +99,20 @@ def interval_seconds(settings: Settings) -> float:
     return max(60.0, (next_slot(settings) - datetime.now(ZoneInfo(settings.timezone))).total_seconds() + 5)
 
 
+FETCH_GRACE = 15 * 60  # how long after a snapshot time the old snapshot still counts as current
+
+
+def max_age_seconds(settings: Settings, now: datetime | None = None) -> float:
+    """How old a snapshot may be before it is out of date: it only has to be newer than the last snapshot time.
+
+    (The wait until the next snapshot says nothing about this: at 11:00 the 08:00 snapshot is exactly
+    what should be on the screen.)
+    """
+    now = now or datetime.now(ZoneInfo(settings.timezone))
+    since = (now - last_slot(settings, now)).total_seconds()
+    return float("inf") if since <= FETCH_GRACE else since
+
+
 def phase(now: datetime | None = None) -> tuple[str, str]:
     """Where the US stock market is in its day: pre / open / post / weekend, with a label."""
     ny = (now or datetime.now(NY)).astimezone(NY)

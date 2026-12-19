@@ -3,13 +3,26 @@
   "use strict";
 
   const $ = (id) => document.getElementById(id);
-  const state = { config: null, failures: 0, startedAt: Date.now(), configVersion: null };
+  const state = { config: null, failures: 0, startedAt: Date.now(), configVersion: null, serverStarted: null, alerts: null };
 
   // ---------- helpers ----------------------------------------------------------------------
   async function getJSON(path) {
     const resp = await fetch(path, { cache: "no-store" });
     if (!resp.ok) throw new Error(`${path} -> HTTP ${resp.status}`);
     return resp.json();
+  }
+
+  /** Load the page again, but only once the server answers. Reloading while it is down would
+   *  leave the TV on the browser's error page for good. */
+  let reloading = false;
+  async function safeReload() {
+    if (reloading) return;
+    reloading = true;
+    for (;;) {
+      try { if ((await fetch("/api/health", { cache: "no-store", signal: AbortSignal.timeout(8000) })).ok) break; } catch (err) { /* not back yet */ }
+      await new Promise((done) => setTimeout(done, 15000));
+    }
+    location.reload();
   }
 
   function tz() { return (state.config && state.config.timezone) || undefined; }
@@ -111,7 +124,7 @@
         state.failures += 1;
         console.warn(name, err.message);
         setBadge(name, { ok: true, stale: false }, true);
-        if (state.failures > 40) location.reload(); // renderer or server wedged for a long time
+        if (state.failures > 40) safeReload(); // renderer or server wedged for a long time: start fresh once it answers
       }
       const jitter = Math.random() * 5000;
       timer = setTimeout(tick, intervalSeconds * 1000 + jitter);
@@ -130,9 +143,21 @@
     const d = Math.floor(h / 24), hh = h % 24;
     return hh ? `in ${d} d ${hh} h` : `in ${d} d`;
   }
+  function isoDay(date) { return new Intl.DateTimeFormat("en-CA", { timeZone: tz(), year: "numeric", month: "2-digit", day: "2-digit" }).format(date); }
+  function isoPlus(iso, days) { return new Date(Date.parse(iso + "T12:00:00Z") + days * 86400000).toISOString().slice(0, 10); }
+  /** "until 9:00 PM", "until tomorrow 12:00 AM", "until Fri 3:00 PM", "until Oct 2": an end time that says which day it means. */
+  function untilWords(iso) {
+    const end = new Date(iso);
+    if (isNaN(end)) return "";
+    const days = Math.round((Date.parse(isoDay(end) + "T12:00:00Z") - Date.parse(todayISO() + "T12:00:00Z")) / 86400000);
+    if (days <= 0) return "until " + fmtTime(end);
+    if (days === 1) return "until tomorrow " + fmtTime(end);
+    if (days < 7) return `until ${new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: tz() }).format(end)} ${fmtTime(end)}`;
+    return "until " + new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", ...(days > 300 ? { year: "numeric" } : {}), timeZone: tz() }).format(end);
+  }
   function dayWord(date) {
     const today = todayISO();
-    const iso = new Intl.DateTimeFormat("en-CA", { timeZone: tz(), year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+    const iso = isoDay(date);
     if (iso === today) return "";
     const tomorrow = new Date(new Date(today + "T12:00:00Z").getTime() + 86400000).toISOString().slice(0, 10);
     if (iso === tomorrow) return "Tomorrow";
@@ -323,7 +348,7 @@
     const upHours = (Date.now() - state.startedAt) / 3.6e6;
     if ((hm === at && reloadArmed && upHours > 0.1) || upHours > 26) {
       reloadArmed = false;
-      location.reload();
+      safeReload();
     }
     if (hm !== at) reloadArmed = true;
   }
@@ -350,34 +375,58 @@
 
   // ---------- alerts -------------------------------------------------------------------------
   function renderAlerts(d) {
+    state.alerts = d;  // drawn again every minute, so a warning leaves the screen when it ends even if the server can't be reached
     const banner = $("alert-banner");
-    const top = d.top;
+    const live = (a) => !!a && !(a.ends && new Date(a.ends).getTime() < Date.now());
+    const listed = d.alerts || [];
+    const top = live(d.top) ? d.top : listed.find(live) || null;
+    d = { ...d, top, takeover: live(d.takeover) ? d.takeover : listed.find((a) => live(a) && a.takeover) || null, count: Math.max(0, (d.count || 0) - listed.filter((a) => !live(a)).length) };
     document.body.classList.toggle("alert-extreme", !!top && top.severity === "Extreme");
     document.body.classList.toggle("has-alert", !!top);  // the pages leave room under the banner
     if (!top) { banner.classList.add("hidden"); hideTakeover(); return; }
     banner.className = "alert sev-" + (top.severity || "unknown").toLowerCase();
     $("alert-event").textContent = top.event + (d.count > 1 ? ` +${d.count - 1}` : "");
     $("alert-text").textContent = (top.headline || top.description || "").replace(/\s+by NWS.*$/i, "");
-    $("alert-until").textContent = top.ends ? "until " + fmtTime(new Date(top.ends)) : "";
+    $("alert-until").textContent = top.ends ? untilWords(top.ends) : "";
     if (d.takeover) maybeTakeover(d.takeover); else hideTakeover();
   }
 
   // ---------- alert takeover -----------------------------------------------------------------
-  const takeover = { key: null, timer: null, shown: false, dismissed: new Set(), map: null, layers: new Map(), template: "" };
+  const takeover = { key: null, ends: null, timer: null, shown: false, dismissed: new Set(), map: null, layers: new Map(), template: "" };
   function takeoverKey(a) { return `${a.event}|${a.area}|${(a.ends || "").slice(0, 13)}`; }
+  // Which warnings this screen has already shown or put away, kept through page reloads (the nightly
+  // one, a settings save) so the same warning does not take over the screen and chime all over again.
+  const TAKEOVER_STORE = "watcher.takeovers";
+  function takeoverMemory() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(TAKEOVER_STORE) || "{}");
+      return Object.fromEntries(Object.entries(saved && typeof saved === "object" ? saved : {}).filter(([, v]) => v && v.until > Date.now()));
+    } catch (err) { return {}; }
+  }
+  function rememberTakeover(key, ends, dismissed) {
+    if (dismissed) takeover.dismissed.add(key);
+    try {
+      const all = takeoverMemory();
+      const until = ends && !isNaN(new Date(ends)) ? new Date(ends).getTime() + 3600000 : Date.now() + 3 * 86400000;
+      all[key] = { until, dismissed: dismissed || !!(all[key] && all[key].dismissed) };
+      localStorage.setItem(TAKEOVER_STORE, JSON.stringify(all));
+    } catch (err) { /* no storage: remembered until the next reload only */ }
+  }
   function maybeTakeover(a) {
     if (!cfg("takeover.takeover", true)) return;
     const key = takeoverKey(a);
-    if (takeover.dismissed.has(key)) return;
+    if (takeover.dismissed.has(key) || (takeoverMemory()[key] || {}).dismissed) return;
     if (takeover.shown && takeover.key === key) return;
     showTakeover(a, key);
   }
   function showTakeover(a, key) {
-    takeover.key = key; takeover.shown = true;
+    const seenBefore = !!takeoverMemory()[key];  // shown before this reload: put it back, but quietly
+    takeover.key = key; takeover.ends = a.ends || null; takeover.shown = true;
+    rememberTakeover(key, takeover.ends, false);
     const box = $("takeover");
     box.className = "takeover sev-" + (a.severity || "severe").toLowerCase();
     $("takeover-event").textContent = a.event;
-    $("takeover-until").textContent = a.ends ? "until " + fmtTime(new Date(a.ends)) + (a.sender ? " · " + a.sender : "") : a.sender || "";
+    $("takeover-until").textContent = a.ends ? untilWords(a.ends) + (a.sender ? " · " + a.sender : "") : a.sender || "";
     $("takeover-headline").textContent = (a.headline || "").replace(/\s+by NWS.*$/i, "");
     $("takeover-desc").textContent = (a.description || "").replace(/\s+/g, " ");
     $("takeover-instr").textContent = a.instruction || "";
@@ -389,7 +438,7 @@
     clearTimeout(takeover.timer);
     const minutes = Number(cfg("takeover.takeover_minutes", 10)) || 10;
     takeover.timer = setTimeout(() => dismissTakeover(false), minutes * 60000);
-    if (cfg("takeover.takeover_sound", true)) chime();
+    if (cfg("takeover.takeover_sound", true) && !seenBefore) chime();
   }
   function hideTakeover() {
     if (!takeover.shown) return;
@@ -399,7 +448,7 @@
     chronPause(false);
   }
   function dismissTakeover(byUser) {
-    if (takeover.key) takeover.dismissed.add(takeover.key);  // don't re-show the same alert
+    if (takeover.key) rememberTakeover(takeover.key, takeover.ends, true);  // don't re-show the same alert
     hideTakeover();
   }
   function setupTakeoverMap() {
@@ -444,9 +493,18 @@
       const won = g.state === "post" && t.winner; const lost = g.state === "post" && !t.winner && opp.winner;
       return `<div class="team${won ? " winner" : ""}${lost ? " lost" : ""}">${t.logo ? `<img src="${escapeHTML(t.logo)}" alt="" loading="lazy">` : ""}${t.rank ? `<span class="rank">${t.rank}</span>` : ""}<span class="nm">${escapeHTML(t.name)}</span><span class="rec">${escapeHTML(t.record)}</span>${g.state === "in" && g.situation && g.situation.possession === t.id ? '<span class="poss">●</span>' : ""}</div><div class="sc${won ? " winner" : ""}">${g.state === "pre" ? "" : (t.score ?? "")}</div>`;
     };
-    const when = g.state === "pre" ? fmtGameTime(g.date) : escapeHTML(g.detail);
+    const when = escapeHTML(cardWhen(g));
     const extra = g.state === "in" && g.situation && g.situation.down ? ` · ${escapeHTML(g.situation.down)}` : g.state === "pre" && g.odds ? ` · ${escapeHTML(g.odds)}` : "";
     return `<div class="game ${g.state === "in" ? "live" : ""}${g.mine ? " mine" : ""}">${side(g.away, g.home)}${side(g.home, g.away)}<div class="status"><span class="when">${when}${extra}</span><span class="tv">${escapeHTML(g.tv || "")}</span></div></div>`;
+  }
+  /** The status line of a game card. A game with no start time yet says so, never "12:00 AM". */
+  function cardWhen(g) {
+    if (g.state !== "pre") return g.detail || "";
+    const dayOnly = /T00:00:00$/.test(g.date || "");  // high-school games come with a day and no time
+    if (!dayOnly && !g.time_tbd) return fmtGameTime(g.date);
+    const iso = dayOnly ? g.date.slice(0, 10) : isoDay(new Date(g.date));
+    const day = iso === todayISO() ? "" : new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" }).format(new Date(iso + "T12:00:00Z"));
+    return [day, dayOnly && g.detail ? g.detail : "Time not set yet"].filter(Boolean).join(" · ");
   }
   function fmtGameTime(iso) {
     if (!iso) return "";
@@ -1073,9 +1131,22 @@
   window.addEventListener("resize", () => { scrollers.forEach((s) => s.refresh()); renderNext(); });
 
   // ---------- calendar -----------------------------------------------------------------------
+  /** The saved week as it stands right now. The server writes "Today" and "Tomorrow" when it fetches,
+   *  and that copy can be hours or days old (an outage overnight), so the days are named here: days
+   *  that have passed are dropped, and so is anything timed that has already ended today. */
+  function calendarNow(d) {
+    const today = todayISO(), tomorrow = isoPlus(today, 1), now = Date.now();
+    const days = (d.days || []).filter((day) => day.date >= today).map((day) => ({
+      ...day,
+      label: day.date === today ? "Today" : day.date === tomorrow ? "Tomorrow" : new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "UTC" }).format(new Date(day.date + "T12:00:00Z")),
+      events: (day.events || []).filter((e) => e.all_day || day.date !== today || !e.end || !(new Date(e.end).getTime() < now)),
+    }));
+    return { ...d, days };
+  }
   function renderCalendar(d) {
     // Every day in the window is listed, empty ones included, so the week reads as a week.
     // The box auto-scrolls when it is taller than the panel.
+    d = calendarNow(d);
     state.calendar = d;
     renderNext();
     const html = [];
@@ -1125,6 +1196,7 @@
   function buildTicker(headlines) {
     const items = headlines.map((h) => `<span class="ticker-item${h.kind && h.kind !== "news" ? " " + escapeHTML(h.kind) : ""}"><span class="src">${escapeHTML(h.source)}</span>${escapeHTML(h.title)}</span>`).join("");
     const track = ticker.track;
+    track.style.paddingRight = "";  // left over from a shorter list, it would throw the loop point off
     track.innerHTML = items + items;  // duplicated so the loop is seamless at -50%
     const viewport = track.parentElement.clientWidth;
     const half = track.scrollWidth / 2;
@@ -1598,7 +1670,9 @@
     pages.current = key;
     const apply = () => applyPageClasses(key);
     if (document.startViewTransition && !document.hidden) {
-      document.startViewTransition(apply).finished.then(() => afterPageChange(prev, key), () => afterPageChange(prev, key));
+      const fade = document.startViewTransition(apply);
+      fade.ready.catch(() => {});  // skipped when another page change starts before this one has drawn; the classes are applied either way
+      fade.finished.then(() => afterPageChange(prev, key), () => afterPageChange(prev, key));
     } else { apply(); afterPageChange(prev, key); }
   }
   function schedulePage() {
@@ -1976,8 +2050,42 @@
   function updateOverlayClass() {
     const open = ["chron-full", "globe-full", "music-full", "scores-full", "takeover", "cam-full", "cam-wall"].some((id) => { const el = $(id); return el && !el.classList.contains("hidden"); });
     document.body.classList.toggle("overlay-open", open);
-    if (open) $("corner-buttons").classList.remove("open");
+    if (open) { $("corner-buttons").classList.remove("open"); idle.last = Date.now(); }  // a panel that opened by itself gets its full time too
     if (!open && pages.list && pages.list.length > 1) schedulePage();  // a fresh full turn once the panel closes
+  }
+  // A stray key or click must not park the TV: full-screen panels close by themselves when nobody has
+  // touched anything for a while. (The camera wall has its own timer; a storm warning has its own minutes.)
+  // The globe and the map are other programs in a frame, and what happens inside a frame can't be seen
+  // from here, so they get longer.
+  const idle = { last: Date.now() };
+  const IDLE_CLOSE_MS = 10 * 60000, IDLE_FRAME_MS = 30 * 60000;
+  function closeIdlePanels() {
+    const quiet = Date.now() - idle.last;
+    if (scores.open && quiet > IDLE_CLOSE_MS) scoresToggle();
+    if (music.open && quiet > IDLE_CLOSE_MS && !np.playing) musicToggle();  // left up on purpose while music plays
+    if (globe.open && quiet > IDLE_FRAME_MS) globeToggle();
+    if (chron.full && quiet > IDLE_FRAME_MS) chronToggleFull();
+  }
+  /** A yes/no question on the page itself. (The browser's own box freezes the clock and every timer
+   *  until someone answers, which on a TV can be never.) Enter is yes; Escape, or a minute of silence, is no. */
+  let asking = null;
+  function askOnScreen(text, yesLabel) {
+    if (asking) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const box = document.createElement("div");
+      box.className = "ask"; box.setAttribute("role", "alertdialog");
+      const words = document.createElement("p"); words.textContent = text;
+      const yes = document.createElement("button"); yes.type = "button"; yes.className = "yes"; yes.textContent = yesLabel;
+      const no = document.createElement("button"); no.type = "button"; no.textContent = "Cancel";
+      const row = document.createElement("div"); row.className = "ask-buttons"; row.append(no, yes);
+      box.append(words, row);
+      const done = (answer) => { clearTimeout(timer); asking = null; box.remove(); resolve(answer); };
+      const timer = setTimeout(() => done(false), 60000);
+      asking = done;
+      yes.addEventListener("click", () => done(true));
+      no.addEventListener("click", () => done(false));
+      document.body.append(box);
+    });
   }
   function startInputWatch() {
     let timer = null;
@@ -1992,10 +2100,14 @@
     for (const id of ["chron-full", "globe-full", "music-full", "scores-full", "takeover"]) { const el = $(id); if (el) overlayWatch.observe(el, { attributes: true, attributeFilter: ["class"] }); }
     window.addEventListener("mousemove", show, { passive: true });
     window.addEventListener("touchstart", show, { passive: true });
+    for (const kind of ["mousemove", "pointerdown", "touchstart", "keydown", "wheel"]) window.addEventListener(kind, () => { idle.last = Date.now(); }, { passive: true, capture: true });
+    setInterval(closeIdlePanels, 30000);
     window.addEventListener("keydown", (e) => {
+      if (asking) { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); asking(e.key === "Enter"); } return; }  // a question is on the screen
+      if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+      if (e.ctrlKey || e.altKey || e.metaKey) return;  // Ctrl+S and the like are not ours
       if (e.key === "s" || e.key === "S") location.href = "/manage?kiosk=1";
       if (e.key === "d" || e.key === "D") switchToDesktop();
-      if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
       if ((e.key === "c" || e.key === "C") && chron.mode !== "off") chronToggleFull();
       if ((e.key === "v" || e.key === "V") && cfg("globe.enabled", false)) globeToggle();
       if ((e.key === "m" || e.key === "M") && cfg("now_playing.provider", "off") === "spotify") musicToggle();
@@ -2013,13 +2125,13 @@
     $("takeover-dismiss").addEventListener("click", () => dismissTakeover(true));
   }
   async function switchToDesktop() {
-    if (!window.confirm("Close the dashboard and use the Pi as a computer? Open it again from the desktop icon, the app menu, or the settings page on your phone.")) return;
+    if (!(await askOnScreen("Close the dashboard and use this computer as a computer? Open it again from the desktop icon, the app menu, or the settings page on your phone.", "Close the dashboard"))) return;
     try {
       const headers = { "Content-Type": "application/json" };
       const resp = await fetch("/api/display/desktop", { method: "POST", headers });
       if (resp.status === 401) { location.href = "/manage?kiosk=1#system"; return; }  // PIN set: do it from the settings page
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    } catch (err) { console.warn("desktop switch failed", err); alert("Could not switch: " + err.message + ". Press F11 for a normal window, or Alt+F4 to close the dashboard."); }
+    } catch (err) { console.warn("desktop switch failed", err); notice("Could not switch: " + err.message + ". Press F11 for a normal window, or Alt+F4 to close the dashboard.", 15000); }
   }
 
   // ---------- config, panels, setup note ------------------------------------------------------
@@ -2038,15 +2150,19 @@
   async function watchConfigVersion() {
     try {
       const c = await getJSON("/api/config");
-      if (state.configVersion != null && c.config_version !== state.configVersion) location.reload();
+      // settings were saved, or the server restarted (an update): load the new page
+      if ((state.configVersion != null && c.config_version !== state.configVersion) || (state.serverStarted != null && c.started != null && c.started !== state.serverStarted)) safeReload();
       state.configVersion = c.config_version;
+      if (c.started != null) state.serverStarted = c.started;
     } catch (err) { /* transient */ }
     setTimeout(watchConfigVersion, 60000);
   }
 
   // ---------- boot ---------------------------------------------------------------------------
   async function boot() {
-    try { state.config = await getJSON("/api/config"); state.configVersion = state.config.config_version; } catch (err) { console.warn("config", err); }
+    try { state.config = await getJSON("/api/config"); state.configVersion = state.config.config_version; state.serverStarted = state.config.started ?? null; } catch (err) { console.warn("config", err); }
+    // The safety net: if the page is ever loaded while the server is down, sw.js shows a "waiting" page that keeps trying.
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch((err) => console.warn("safety net not installed", err));
     const iv = cfg("intervals_seconds", {});
     const every = (name, fallback) => Math.max(30, Math.min(Number(iv[name]) || fallback, fallback));
     applyPanels();
@@ -2056,7 +2172,8 @@
     renderCountdowns();
     startHealth();
     startWidget("weather", every("weather", 300), renderWeather);
-    startWidget("alerts", every("alerts", 300), renderAlerts, () => { $("alert-banner").classList.add("hidden"); document.body.classList.remove("has-alert"); });
+    startWidget("alerts", every("alerts", 300), renderAlerts, () => { state.alerts = null; $("alert-banner").classList.add("hidden"); document.body.classList.remove("has-alert"); });
+    setInterval(() => { if (state.alerts) renderAlerts(state.alerts); }, 60000);
     startWidget("radar", every("radar", 300), renderRadar);
     startWidget("stocks", 60, renderStocks);
     startWidget("sports", every("sports", 300), renderSports, () => $("sports").classList.add("hidden"));

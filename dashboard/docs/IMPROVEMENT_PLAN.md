@@ -47,6 +47,30 @@ security and operations).
   done this week. Points and rewards are not built.
 - Fixed along the way: a calendar event with no length was shown on no day at all.
 
+**19 December 2026: Step 2 done (what the family sees).**
+
+- Fixed: V2 to V13.
+  - V2: the TV only reloads once the server answers, and a page loaded while the
+    server is down shows "Waiting for the dashboard to start" and opens the dashboard
+    by itself. Tested by stopping and starting a test server under an open page.
+  - V3: warnings that have ended are dropped when they are served and again on the TV
+    every minute; a warning that was put away stays away through reloads.
+  - V4: a screen on/off command that fails is tried again every five minutes.
+  - V5: the Desktop question is now on the page (the clock keeps running behind it);
+    the scoreboard, music, map, globe and the TV's settings page close by themselves.
+  - V6 to V8, V10: the TV names "Today" and "Tomorrow" itself; a warning's end time
+    says which day; games with no start time say so; the ticker no longer jumps.
+  - V9: Markets is only "out of date" when it missed its latest snapshot time; stock
+    quotes are fetched right at the opening bell.
+  - V11 to V13: unsaved edits are kept and marked "(not saved yet)"; the globe card's
+    reload loop is gone; the TV keyboard can type "-" and "." into number boxes.
+- Also fixed: R10 (after an update the TV loads the new page within a minute).
+- Found while testing: a page change that started before the last one finished drawing
+  logged an error; a second helper with the same name as an existing one was caught by
+  the new scoreboard check before it shipped.
+- Not done: the chime still plays at night for a new warning. That is left on purpose,
+  since a tornado warning at 2 AM is when a chime matters most.
+
 Answers to the open questions: remote access is off; the TV is an LCD/LED Toshiba, so
 burn-in is not a concern; the family features wanted are chores and adding events.
 

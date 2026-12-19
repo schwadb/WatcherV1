@@ -88,6 +88,8 @@ class SourceCache:
     offline: bool = False            # the last failure looked like "no internet", not a bad API answer
     last_attempt: float | None = None
     persist_path: Path | None = None  # where the last good data is kept across restarts (None = don't)
+    max_age: IntervalFn | None = None  # how old the data may be before it counts as stale (None = 3 x interval)
+    live: Callable[[Any], Any] | None = None  # tidies the data each time it is served (e.g. drops what has expired)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     # ---- state changes ----------------------------------------------------
@@ -142,7 +144,7 @@ class SourceCache:
     @property
     def stale(self) -> bool:
         age = self.age_seconds
-        return age is not None and age > 3 * self.interval()
+        return age is not None and age > (self.max_age() if self.max_age else 3 * self.interval())
 
     def envelope(self) -> dict[str, Any]:
         return {
@@ -154,8 +156,18 @@ class SourceCache:
             "age_seconds": self.age_seconds,
             "stale": self.stale,
             "error": self.error,
-            "data": self.data,
+            "data": self.served(),
         }
+
+    def served(self) -> Any:
+        """The data as it should be shown right now."""
+        if self.data is None or self.live is None:
+            return self.data
+        try:
+            return self.live(self.data)
+        except Exception as exc:  # noqa: BLE001 - never lose the screen over tidying
+            log.debug("%s: could not tidy the data: %s", self.name, exc)
+            return self.data
 
     def summary(self) -> dict[str, Any]:
         return {"ok": self.ok, "age_seconds": self.age_seconds, "stale": self.stale, "error": self.error}

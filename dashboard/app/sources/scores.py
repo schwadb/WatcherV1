@@ -94,6 +94,7 @@ def parse_game(ev: dict[str, Any], mine: set[str]) -> dict[str, Any] | None:
     is_mine = bool({h["id"], h["abbr"].upper(), a["id"], a["abbr"].upper()} & mine)
     return {
         "id": str(ev.get("id") or ""), "date": comp.get("date") or ev.get("date"), "state": status.get("state") or "pre",
+        "time_tbd": comp.get("timeValid") is False,  # the day is known but the start time is not
         "detail": status.get("shortDetail") or status.get("detail") or "", "completed": bool(status.get("completed")),
         "tv": tv, "venue": ((comp.get("venue") or {}).get("fullName")) or "",
         "odds": ((comp.get("odds") or [{}])[0].get("details")) or "" if comp.get("odds") else "",

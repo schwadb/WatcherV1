@@ -114,6 +114,11 @@ def build_sources(settings: Settings, client: httpx.AsyncClient) -> dict[str, tu
     if "markets" in sources:  # the snapshot may be reused after a restart or settings save, so it needs its cache
         m_cache, m_fetch = sources["markets"]
         sources["markets"] = (m_cache, partial(m_fetch, cache=m_cache))
+        m_cache.max_age = lambda: markets_src.max_age_seconds(settings)  # the wait for the next snapshot is not its age limit
+    if "alerts" in sources:  # a saved warning must not outlive its end time
+        sources["alerts"][0].live = alerts_src.current
+    if "stocks" in sources:  # the wait is cut short at the bell, so judge "out of date" by the plain refresh time
+        sources["stocks"][0].max_age = lambda: 3 * 60 * float(settings.cfg["stocks"]["refresh_minutes_open" if stocks_src.market_open() else "refresh_minutes_closed"])
     if "sports" in sources:  # poll faster while a game is live
         cache = sources["sports"][0]
         cache.interval = lambda: sports_src.interval_seconds(settings, cache)
@@ -291,7 +296,8 @@ def _cache(name: str) -> SourceCache:
 
 @app.get("/api/config")
 async def api_config():
-    return app.state.settings.public()
+    # "started" changes when the server restarts (an update), so the TV knows to load the new page
+    return {**app.state.settings.public(), "started": round(STARTED)}
 
 
 @app.get("/api/health")
@@ -347,6 +353,12 @@ async def photo(filename: str):
 @app.get("/")
 async def index():
     return page_response("index.html")
+
+
+@app.get("/sw.js")
+async def service_worker():
+    """The TV page's safety net (static/sw.js). It has to be served from the top folder to cover the whole page."""
+    return FileResponse(STATIC_DIR / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
 class FreshStaticFiles(StaticFiles):

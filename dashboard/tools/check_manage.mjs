@@ -463,6 +463,38 @@ await page.waitForFunction(() => [...document.querySelectorAll("#chore-who optio
 const chThree = (await api("/api/chores")).data.data;
 check("chores tab: a chore can be deleted, and a person added keeps the others as they were", chThree.chores.length === 4 && chThree.people.map((p) => p.name).join("|") === "Check Anna|Check Ben|Check Cara" && chThree.people[0].id === chAnna.id && chThree.people[1].id === chBen.id && /^#[0-9a-f]{6}$/.test(chThree.people[2].color) && (await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)), JSON.stringify(chThree.people));
 if (process.env.SHOT_CHORES) await page.screenshot({ path: process.env.SHOT_CHORES, fullPage: true });
+// settings page: the globe card must not reload the page for ever (installed, then its TV button switched off)
+let settingsLoads = 0;
+const countLoads = (req) => { if (req.method() === "GET" && new URL(req.url()).pathname === "/api/settings") settingsLoads++; };
+page.on("request", countLoads);
+await page.route("**/api/globe/app", (route) => route.fulfill({ json: { installed: true, reachable: false, port: 4173, enabled: false, autostart: false, service_running: false, node_version: "22.1.0", install: { running: false, finished: Date.now() / 1000 - 30, exit_code: 0, log: ["done"] } } }));
+await page.goto(base + "/manage#settings", { waitUntil: "load" });
+await page.waitForTimeout(8000);
+page.off("request", countLoads);
+await page.unroute("**/api/globe/app");
+check("settings page: after a globe install it refreshes once, not over and over", settingsLoads >= 1 && settingsLoads <= 2, `${settingsLoads} loads in 8 s`);
+// settings page: saving one card keeps what was typed in the others
+const pagesWas = (await api("/api/settings")).data.config.pages;
+await page.reload({ waitUntil: "load" });
+await page.waitForFunction(() => document.querySelector('input[name="location.name"]').value !== "");
+const nameWas = await page.inputValue('input[name="location.name"]');
+await page.fill('input[name="location.name"]', "Unsaved Town");
+await page.fill('input[name="pages.seconds"]', String(pagesWas.seconds === 45 ? 50 : 45));
+await page.click('form[data-section="pages"] button[type=submit]');
+await page.waitForFunction(() => /^Saved/.test(document.getElementById("toast").textContent));
+const savedToast = await page.textContent("#toast");
+await page.waitForTimeout(1500);
+const kept = await page.evaluate(() => ({ name: document.querySelector('input[name="location.name"]').value, location: document.querySelector('form[data-section="location"]').classList.contains("unsaved"), pages: document.querySelector('form[data-section="pages"]').classList.contains("unsaved") }));
+check("settings page: saving one card keeps what is typed in another, marks it as not saved, and says so", kept.name === "Unsaved Town" && kept.location && !kept.pages && /One other card still has changes/.test(savedToast) && (await api("/api/settings")).data.config.pages.seconds !== pagesWas.seconds && (await api("/api/settings")).data.config.location.name === nameWas, JSON.stringify(kept) + savedToast);
+await page.evaluate(() => { location.hash = "todo"; });
+await page.waitForTimeout(500);
+await page.evaluate(() => { location.hash = "settings"; });
+await page.waitForTimeout(1500);
+check("settings page: leaving the tab and coming back keeps it too", (await page.inputValue('input[name="location.name"]')) === "Unsaved Town");
+await page.reload({ waitUntil: "load" });
+await page.waitForFunction(() => document.querySelector('input[name="location.name"]').value !== "");
+check("settings page: loading the page again shows what is saved, with nothing marked", (await page.inputValue('input[name="location.name"]')) === nameWas && (await page.locator("form.unsaved").count()) === 0);
+await api("/api/settings", { method: "PUT", json: { config: { pages: pagesWas } } });
 await page.goto(base + "/manage?kiosk=1#todo", { waitUntil: "load" });
 await page.waitForTimeout(800);
 await page.focus("#todo-input");
@@ -471,6 +503,22 @@ const kbdVisible = await page.isVisible("#kbd");
 check("kiosk mode shows the on-screen keyboard", kbdVisible);
 await page.click('#kbd button[data-k="h"]'); await page.click('#kbd button[data-k="i"]');
 check("on-screen keyboard types", (await page.inputValue("#todo-input")) === "hi");
+await page.setViewportSize({ width: 1280, height: 720 });  // the keyboard is made for the TV; on a phone-sized window its last keys are off the edge
+await page.goto(base + "/manage?kiosk=1#settings", { waitUntil: "load" });
+await page.waitForFunction(() => document.querySelector('input[name="location.lat"]').value !== "");
+await page.focus('input[name="location.lon"]');
+await page.evaluate(() => { const el = document.querySelector('input[name="location.lon"]'); el.value = ""; });
+for (const k of ["-", "9", "6", ".", "7"]) await page.click(`#kbd button[data-k="${k}"]`);
+check("on-screen keyboard: a number box takes a minus sign and a decimal point (-96.7 used to come out as 7)", (await page.inputValue('input[name="location.lon"]')) === "-96.7", await page.inputValue('input[name="location.lon"]'));
+const idlePage = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+await idlePage.clock.install({ time: new Date() });
+await idlePage.goto(base + "/manage?kiosk=1#todo", { waitUntil: "load" });
+await idlePage.clock.fastForward("09:00");
+const stillThere = new URL(idlePage.url()).pathname === "/manage";
+await idlePage.clock.fastForward("02:00");
+await idlePage.waitForURL(base + "/", { timeout: 10000 }).catch(() => {});
+check("settings page on the TV: it goes back to the dashboard after ten quiet minutes, not before", stillThere && new URL(idlePage.url()).pathname === "/", idlePage.url());
+await idlePage.close();
 check("no page errors", errors.length === 0, errors.join(" | "));
 // the TV page: V opens the globe inside the dashboard (the stub stands in for the app)
 const tv = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
@@ -498,6 +546,16 @@ await tv.routeWebSocket(/127\.0\.0\.1:8655\/api\/stream/, (ws) => {
 await tv.goto(base + "/", { waitUntil: "load" });
 await tv.waitForTimeout(2500); await tv.keyboard.press("Escape");
 check("Globe button is on the TV menu", await tv.$eval("#globe-btn", (el) => !el.classList.contains("hidden")));
+const untilText = await tv.textContent("#alert-until");
+check("storm banner: an end time on another day says which day (it used to read just 12:00 AM)", /^until Jan 1, 2099$/.test(untilText), untilText);
+const swFile = await fetch(base + "/sw.js").then(async (r) => ({ status: r.status, body: await r.text() }));
+const swOn = await tv.evaluate(async () => { for (let i = 0; i < 20; i++) { const r = await navigator.serviceWorker.getRegistration(); if (r && r.active) return true; await new Promise((d) => setTimeout(d, 250)); } return false; });
+check("safety net: the page that waits for the server is installed in the browser", swFile.status === 200 && /Waiting for the dashboard to start/.test(swFile.body) && swOn, `${swFile.status} ${swOn}`);
+check("updates: the TV is told when the server last started, so it loads the new page after an update", Number.isInteger((await api("/api/config")).data.started));
+await tv.reload({ waitUntil: "load" });
+await tv.waitForTimeout(2500);
+const putAway = await tv.evaluate(() => ({ hidden: document.getElementById("takeover").classList.contains("hidden"), banner: !document.getElementById("alert-banner").classList.contains("hidden"), kept: Object.values(JSON.parse(localStorage.getItem("watcher.takeovers") || "{}")).filter((v) => v.dismissed).length }));
+check("storm takeover: one that was put away stays away after the page reloads; the banner stays", putAway.hidden && putAway.banner && putAway.kept === 1, JSON.stringify(putAway));
 const tvAgenda = await tv.evaluate(() => ({ agenda: document.getElementById("agenda").textContent, legend: document.getElementById("cal-legend").textContent }));
 check("events: the TV lists the added event with the others and names its calendar in the legend", /Check concert/.test(tvAgenda.agenda) && /Added here/.test(tvAgenda.legend) && /Work/.test(tvAgenda.legend), JSON.stringify(tvAgenda.legend));
 const clockInfo = await tv.evaluate(async () => { await document.fonts.ready; return { led: document.body.classList.contains("clock-led"), font: document.fonts.check("40px DSEG7"), time: document.getElementById("clock-time").textContent, ghost: document.getElementById("clock-ghost").textContent, date: document.getElementById("clock-date").textContent }; });
@@ -681,6 +739,74 @@ check("no TV page errors", tvErrors.length === 0, tvErrors.join(" | "));
   check("slideshow: no page errors", slideErrors.length === 0, slideErrors.join(" | "));
   await ctx.close();
 }
+// ---- a second TV page fed with out-of-date data, and a clock that can be wound forward ----
+const tv2 = await (await browser.newContext({ viewport: { width: 1920, height: 1080 }, serviceWorkers: "block" })).newPage();
+const tv2Errors = []; tv2.on("pageerror", (e) => tv2Errors.push(e.message));
+let tv2Dialogs = 0; tv2.on("dialog", (d) => { tv2Dialogs++; d.dismiss(); });
+await tv2.clock.install({ time: new Date() });
+const dayPlus = (n) => new Date(Date.parse(evInfo.today + "T12:00:00Z") + n * 86400000).toISOString().slice(0, 10);
+const inMin = (n) => new Date(Date.now() + n * 60000).toISOString();
+const staleEvent = (title, extra) => ({ title, start: inMin(-600), end: inMin(-540), all_day: false, date: evInfo.today, location: "", calendar: "Work", color: "#5aa9ff", ...extra });
+// the server's copy from yesterday: yesterday is still called "Today", and today's list has an event that is over
+await tv2.route("**/api/calendar", (route) => route.fulfill({ json: { ok: true, source: "calendar", fetched_at: inMin(-1440), age_seconds: 86400, stale: true, error: "offline", data: { count: 4, calendars: [], errors: [], days: [
+  { date: dayPlus(-1), label: "Today", events: [staleEvent("Check yesterday", { all_day: true, date: dayPlus(-1) })] },
+  { date: evInfo.today, label: "Tomorrow", events: [staleEvent("Check over already"), staleEvent("Check still on", { end: inMin(60) }), staleEvent("Check all day", { all_day: true })] },
+  { date: dayPlus(1), label: "Someday", events: [staleEvent("Check next day", { all_day: true, date: dayPlus(1) })] }] } } }));
+const stormAlert = (event, ends, takeover) => ({ id: event, event, severity: "Severe", headline: event + " for the checks", description: "", instruction: "", starts: inMin(-60), ends, area: "Check County", sender: "NWS", takeover });
+await tv2.route("**/api/alerts", (route) => route.fulfill({ json: { ok: true, source: "alerts", fetched_at: inMin(-1), age_seconds: 60, stale: false, error: null, data: { count: 3,
+  alerts: [stormAlert("Check Old Warning", inMin(-5), true), stormAlert("Check Tornado Warning", inMin(2), true), stormAlert("Check Flood Advisory", inMin(24 * 60), false)], top: stormAlert("Check Old Warning", inMin(-5), true), takeover: stormAlert("Check Old Warning", inMin(-5), true) } } }));
+await tv2.route("**/api/news", async (route) => { await new Promise((d) => setTimeout(d, 1500)); route.continue(); });  // the note reaches the ticker before the headlines
+await tv2.goto(base + "/", { waitUntil: "load" });
+await tv2.waitForTimeout(4000);
+const stale2 = await tv2.evaluate(() => ({ heads: [...document.querySelectorAll("#agenda .day-head")].map((h) => h.firstElementChild.textContent), today: document.querySelector("#agenda .day.today")?.textContent || "", all: document.getElementById("agenda").textContent,
+  event: document.getElementById("alert-event").textContent, until: document.getElementById("alert-until").textContent, takeover: !document.getElementById("takeover").classList.contains("hidden"), takeoverEvent: document.getElementById("takeover-event").textContent, pad: document.getElementById("ticker-track").style.paddingRight, items: document.querySelectorAll("#ticker-track .ticker-item").length }));
+check("calendar: with a copy from yesterday, the TV names the days itself: yesterday is gone, today is Today, and what is over is left out", stale2.heads.join("|") === "Today|Tomorrow" && /Check still on/.test(stale2.today) && /Check all day/.test(stale2.today) && !/Check yesterday|Check over already/.test(stale2.all) && /Check next day/.test(stale2.all), JSON.stringify(stale2.heads) + stale2.today);
+check("storm banner: a warning that has ended is skipped even if the server still lists it first", /^Check Tornado Warning \+1$/.test(stale2.event) && /^until (tomorrow )?\d/.test(stale2.until) && stale2.takeover && stale2.takeoverEvent === "Check Tornado Warning", JSON.stringify([stale2.event, stale2.until, stale2.takeover, stale2.takeoverEvent]));
+await tv2.waitForFunction((n) => document.querySelectorAll("#ticker-track .ticker-item").length > n, stale2.items, { timeout: 45000 }).catch(() => {});  // the headlines swap in at the next loop
+const tick2 = await tv2.evaluate(() => { const t = document.getElementById("ticker-track"); const pad = parseFloat(t.style.paddingRight) || 0; return { items: t.children.length, pad, view: t.parentElement.clientWidth, half: (t.scrollWidth - pad) / 2 }; });
+check("news ticker: the gap made for a short first list is not left behind when the headlines arrive (the loop used to jump)", parseFloat(stale2.pad) > 0 && tick2.items > stale2.items && Math.abs(tick2.pad - Math.max(0, tick2.view - tick2.half)) < 2, `first ${stale2.items} items, padding "${stale2.pad}"; then ${JSON.stringify(tick2)}`);
+await tv2.clock.fastForward("03:10");
+await tv2.waitForTimeout(500);
+const ended2 = await tv2.evaluate(() => ({ event: document.getElementById("alert-event").textContent, until: document.getElementById("alert-until").textContent, takeover: !document.getElementById("takeover").classList.contains("hidden") }));
+check("storm banner: when a warning ends it leaves the screen within a minute, takeover included, and the next one says it runs until tomorrow", ended2.event === "Check Flood Advisory" && /^until tomorrow \d/.test(ended2.until) && !ended2.takeover, JSON.stringify(ended2));
+// a stray key must not park the TV
+await tv2.keyboard.press("g");
+await tv2.waitForSelector("#scores-grid .game");
+const cards2 = await tv2.$$eval("#scores-grid .game .when", (els) => els.map((e) => e.textContent));
+check("scoreboard: a game with a day but no start time says so, never 12:00 AM", cards2.some((t) => /No score reported yet/.test(t)) && !cards2.some((t) => /12:00 AM/.test(t)), cards2.filter((t) => /reported|12:00/.test(t)).slice(0, 3).join(" | "));
+await tv2.clock.fastForward("09:00");
+const open9 = await tv2.$eval("#scores-full", (el) => !el.classList.contains("hidden"));
+await tv2.clock.fastForward("02:00");
+await tv2.waitForTimeout(300);
+check("scoreboard: left open by a stray key, it closes by itself after ten quiet minutes", open9 && (await tv2.$eval("#scores-full", (el) => el.classList.contains("hidden"))) && !(await tv2.evaluate(() => document.body.classList.contains("overlay-open"))));
+const clockAt = () => tv2.evaluate(() => Date.now());
+await tv2.keyboard.press("d");
+await tv2.waitForSelector(".ask");
+const t0 = await clockAt();
+await tv2.clock.fastForward("00:20");
+const asked = { text: await tv2.textContent(".ask p"), moved: (await clockAt()) - t0 >= 20000, dialogs: tv2Dialogs };
+await tv2.keyboard.press("s");  // other keys wait while the question is up
+await tv2.keyboard.press("Escape");
+const askGone = (await tv2.locator(".ask").count()) === 0 && new URL(tv2.url()).pathname === "/";
+await tv2.keyboard.press("d");
+await tv2.waitForSelector(".ask");
+await tv2.clock.fastForward("01:05");
+await tv2.waitForTimeout(300);
+check("Desktop key: the question is on the page, the clock keeps running behind it, Escape or a quiet minute answers no", /Close the dashboard/.test(asked.text) && asked.moved && asked.dialogs === 0 && askGone && (await tv2.locator(".ask").count()) === 0 && tv2Dialogs === 0, JSON.stringify(asked));
+// a reload waits for the server
+await tv2.evaluate(() => { window.__sameLoad = true; });
+await tv2.route("**/api/health", (route) => route.abort());
+const versionWas = (await api("/api/config")).data.config_version;
+await api("/api/settings", { method: "PUT", json: { config: { todo: { max_items: 8 } } } });
+await tv2.clock.fastForward("02:30");
+await tv2.waitForTimeout(1000);
+const waited = (await api("/api/config")).data.config_version !== versionWas && (await tv2.evaluate(() => window.__sameLoad === true));
+await tv2.unroute("**/api/health");
+await tv2.clock.fastForward("00:20");
+await tv2.waitForFunction(() => window.__sameLoad !== true, null, { timeout: 15000 }).catch(() => {});
+check("reload: with the server not answering the TV keeps its page and waits; it reloads once the server is back", waited && (await tv2.evaluate(() => window.__sameLoad !== true && !!document.getElementById("clock-time"))));
+check("no errors on the second TV page", tv2Errors.length === 0, tv2Errors.join(" | "));
+await tv2.context().close();
 await browser.close();
 stub.close();
 await new Promise((r) => setTimeout(r, 300));

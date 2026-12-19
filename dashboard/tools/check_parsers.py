@@ -780,5 +780,61 @@ _old = _ch.set_done({**_chart, "done": {**_chart["done"], "2026-10-01": {"dog": 
 check("chores: ticks older than five weeks are forgotten, and an unticked day leaves nothing behind", "2026-10-01" not in _old["done"] and "2026-12-18" in _old["done"] and _ch.set_done(_ch.set_done({**_chart, "done": {}}, "dog", _sat, True), "dog", _sat, False)["done"] == {})
 check("chores: a damaged file (wrong shapes) still gives an empty chart", _ch.view({"people": ["x", {}], "chores": [None, {"title": "no id"}], "done": None}, _sat)["total"] == 0)
 
+# ---- what the family sees: warnings that have ended, "out of date" marks, the screen schedule ----------
+from app import cache as _sc  # noqa: E402
+_utc = timezone.utc
+_saved = alerts.parse(load("alerts.json"), now=datetime(2026, 8, 1, tzinfo=_utc), takeover_events=["Tornado Watch", "Wind Advisory"])
+_later = alerts.current(_saved, datetime(2026, 10, 1, tzinfo=_utc))
+check("alerts: a saved warning that has ended since it was fetched is dropped when it is served", _saved["count"] == 2 and _later["count"] == 1 and [a["event"] for a in _later["alerts"]] == ["Tornado Watch"] and _later["top"]["event"] == "Tornado Watch")
+_wind = {**_saved, "takeover": next(a for a in _saved["alerts"] if a["event"] == "Wind Advisory")}
+check("alerts: an ended warning can't take over the screen; the next one that still counts does", alerts.current(_wind, datetime(2026, 10, 1, tzinfo=_utc))["takeover"]["event"] == "Tornado Watch")
+_gone = alerts.current(_saved, datetime(2100, 1, 1, tzinfo=_utc))
+check("alerts: when every saved warning has ended, nothing is shown", _gone["count"] == 0 and _gone["top"] is None and _gone["takeover"] is None and _gone["alerts"] == [])
+check("alerts: nothing changes while they are all still running, and odd data is left alone", alerts.current(_saved, datetime(2026, 8, 1, tzinfo=_utc)) is _saved and alerts.current("junk") == "junk" and alerts.current({"alerts": [{"event": "x", "ends": "2026-01-01T00:00:00"}], "count": 1})["count"] == 1)
+_ca1 = _sc.SourceCache("alerts", lambda: 300); _ca1.live = lambda d: alerts.current(d, datetime(2100, 1, 1, tzinfo=_utc)); _ca1.set(_saved)
+check("cache: what is served is tidied each time, the saved copy is untouched", _ca1.envelope()["data"]["count"] == 0 and _ca1.data["count"] == 2)
+_ca2 = _sc.SourceCache("x", lambda: 300); _ca2.live = lambda d: 1 / 0; _ca2.set({"a": 1})
+check("cache: if the tidying itself fails the data is still served", _ca2.envelope()["data"] == {"a": 1})
+
+_MS = type("T", (), {"cfg": {"markets": {"times": ["08:00", "12:00", "15:30"]}, "stocks": {"refresh_minutes_open": 2, "refresh_minutes_closed": 15}}, "timezone": "America/Chicago"})()
+_chi = _Z("America/Chicago")
+check("markets: three hours after the 8:00 snapshot it only has to be newer than 8:00", _mk.max_age_seconds(_MS, _dt(2026, 12, 18, 11, 0, tzinfo=_chi)) == 3 * 3600)
+check("markets: for a quarter of an hour after a snapshot time the old one still counts", _mk.max_age_seconds(_MS, _dt(2026, 12, 18, 12, 10, tzinfo=_chi)) == float("inf") and _mk.max_age_seconds(_MS, _dt(2026, 12, 18, 12, 16, tzinfo=_chi)) == 16 * 60)
+check("markets: overnight the 15:30 snapshot is the current one", _mk.max_age_seconds(_MS, _dt(2026, 12, 19, 5, 0, tzinfo=_chi)) == 13.5 * 3600)
+_cm = _sc.SourceCache("markets", lambda: 3600.0); _cm.set({"items": []})
+_cm.max_age = lambda: 3 * 3600; _cm.fetched_at = _time.time() - 2.9 * 3600
+_fresh = not _cm.stale
+_cm.fetched_at = _time.time() - 3.1 * 3600
+check("cache: with its own age limit a source is out of date by that, not by the wait for the next fetch", _fresh and _cm.stale)
+_cn = _sc.SourceCache("news", lambda: 600.0); _cn.set({}); _cn.fetched_at = _time.time() - 1900
+check("cache: without one, three missed refreshes still means out of date", _cn.stale)
+from app.sources import stocks as _stk  # noqa: E402
+_ny = _Z("America/New_York")
+check("stocks: seconds to the next bell (open, close, and over a weekend)", _stk.seconds_to_bell(_dt(2026, 12, 18, 9, 0, tzinfo=_ny)) == 1800 and _stk.seconds_to_bell(_dt(2026, 12, 18, 15, 0, tzinfo=_ny)) == 3600 and _stk.seconds_to_bell(_dt(2026, 12, 18, 17, 30, tzinfo=_ny)) == 64 * 3600)
+check("stocks: the wait is cut short at the opening bell, so the first quotes of the day are not late", _stk.interval_seconds(_MS, _dt(2026, 12, 18, 9, 25, tzinfo=_ny)) == 305 and _stk.interval_seconds(_MS, _dt(2026, 12, 18, 8, 0, tzinfo=_ny)) == 900 and _stk.interval_seconds(_MS, _dt(2026, 12, 18, 10, 0, tzinfo=_ny)) == 120)
+
+_sdir = Path(_tmp.mkdtemp())
+(_sdir / "screen.sh").write_text('n=$(cat "$0.n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$0.n"; if [ $n -le 2 ]; then echo "no display yet"; exit 2; fi; echo "screen $1"\n')
+_os.environ["DASHBOARD_SCREEN_CMD"] = str(_sdir / "screen.sh")
+_os.environ["DASHBOARD_WINDOW_FAKE"] = "running"
+_runs = lambda: int((_sdir / "screen.sh.n").read_text()) if (_sdir / "screen.sh.n").exists() else 0  # noqa: E731
+_st = screen.DisplayState()
+_aio.run(screen.schedule_step(_st, _S(), now=1000.0))
+_one = (_runs(), _st.available, _st.last_desired)
+_aio.run(screen.schedule_step(_st, _S(), now=1030.0))
+_soon = _runs()
+_aio.run(screen.schedule_step(_st, _S(), now=1000.0 + screen.RETRY_SECONDS))
+_two = (_runs(), _st.available)
+_aio.run(screen.schedule_step(_st, _S(), now=1000.0 + 2 * screen.RETRY_SECONDS))
+_three = (_runs(), _st.available, _st.enabled, _st.last_desired in ("on", "off"), _st.mode in ("on", "off"))
+_aio.run(screen.schedule_step(_st, _S(), now=1000.0 + 3 * screen.RETRY_SECONDS))
+check("screen schedule: a start before the desktop is ready is tried again every few minutes until it works (it used to give up until a restart)",
+      _one == (1, False, None) and _soon == 1 and _two == (2, False) and _three == (3, True, True, True, True) and _runs() == 3)
+if not checks[-1]: print("   ", _one, _soon, _two, _three, _runs())
+_os.environ.pop("DASHBOARD_SCREEN_CMD"); _os.environ.pop("DASHBOARD_WINDOW_FAKE")
+_ev0 = _sb["football/nfl"]["events"][0]
+_tbd = json.loads(json.dumps(_ev0)); _tbd["competitions"][0]["timeValid"] = False
+check("scores: a game whose start time is not set yet is marked, so the card never says 12:00 AM", _scores.parse_game(_tbd, set())["time_tbd"] is True and _scores.parse_game(_ev0, set())["time_tbd"] is False)
+
 print(f"\n{sum(checks)}/{len(checks)} checks passed")
 sys.exit(0 if all(checks) else 1)
