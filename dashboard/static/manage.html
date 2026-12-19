@@ -52,6 +52,23 @@
       </label>
       <div id="upload-status" class="status"></div>
     </div>
+    <form class="card" id="album-form">
+      <h2>Shared album (iPhone)</h2>
+      <p class="muted">Let the dashboard follow an iCloud Shared Album: add a photo to the album on your phone and it shows on the TV within half an hour, with no uploading.</p>
+      <ol class="steps">
+        <li>In the <b>Photos</b> app open (or make) a <b>Shared Album</b>.</li>
+        <li>Tap the people icon at the top and switch on <b>Public Website</b>.</li>
+        <li>Tap <b>Share Link</b>, copy it, and paste it here.</li>
+      </ol>
+      <label>Album link <input id="album-link" type="url" inputmode="url" autocomplete="off" placeholder="https://www.icloud.com/sharedalbum/#…"></label>
+      <p class="status" id="album-status"></p>
+      <div class="row">
+        <button type="submit">Save</button>
+        <button type="button" class="ghost" id="album-sync">Check the album now</button>
+        <button type="button" class="ghost danger" id="album-remove">Stop following</button>
+      </div>
+      <p class="muted">Anyone who has the link can see the album, so it is kept out of sight like a key. Videos are skipped. Photos you take out of the album leave the TV too. Google Photos albums can't be followed: Google closed that door to apps like this one in 2025.</p>
+    </form>
     <div class="card">
       <h2>Photos on the dashboard <span class="count" id="photo-count"></span></h2>
       <div class="grid" id="photo-grid"></div>
@@ -71,11 +88,18 @@
       <label>Who <select id="chore-who"></select></label>
       <label>Which days</label>
       <div class="daypick" id="chore-days"></div>
+      <label>Points (optional) <input id="chore-points" type="number" min="0" max="100" step="1" inputmode="numeric" placeholder="0"><span class="hint">Leave at 0 if you don't use points. A chore for "Everyone" earns nobody points.</span></label>
       <div class="row end"><button type="button" class="ghost hidden" id="chore-cancel">Cancel</button><button type="submit" id="chore-save">Add chore</button></div>
     </form>
     <div class="card">
       <h2>All chores</h2>
       <div class="list" id="chore-list"></div>
+    </div>
+    <div class="card hidden" id="points-card">
+      <h2>Points</h2>
+      <p class="muted">Each person's points: this week, and the running total since you last started again.</p>
+      <div class="list" id="points-list"></div>
+      <div class="row end"><button type="button" class="ghost danger" id="points-reset">Start the totals again from zero</button></div>
     </div>
     <form class="card" id="people-form">
       <h2>People</h2>
@@ -285,6 +309,10 @@
       <div class="row"><button type="button" class="ghost" data-add="calendar">+ Add calendar</button></div>
       <div class="row two">
         <label>Days to show <input name="calendar.days_ahead" type="number" min="1" max="14"><span class="hint">The list scrolls by itself when the week doesn't fit.</span></label>
+        <label>On the Family page <select name="calendar.family_view"><option value="month">Month grid (five weeks)</option><option value="list">Day-by-day list</option></select></label>
+      </div>
+      <div class="row two">
+        <label>Weeks start on <select name="calendar.week_start"><option value="sunday">Sunday</option><option value="monday">Monday</option></select></label>
       </div>
       <div class="row end"><button type="submit">Save</button></div>
     </form>
@@ -441,6 +469,10 @@
         <label class="check"><input name="display.locked_kiosk" type="checkbox"> Locked kiosk (no F11, no desktop button)</label>
       </div>
       <label class="check"><input name="display.stop_idle_lock" type="checkbox"> Stop the desktop's idle screen lock while the dashboard is open (Omarchy / Hyprland)</label>
+      <div class="row two">
+        <label>Text size on the TV <select name="display.text_size"><option value="normal">Normal</option><option value="large">Large</option><option value="xlarge">Extra large</option></select><span class="hint">Larger type is easier to read from across the room; each panel then shows a little less.</span></label>
+        <label>Empty margin round the edge <select name="display.safe_edge"><option value="0">None</option><option value="2">Small (2%)</option><option value="3.5">Medium (3.5%)</option><option value="5">Large (5%)</option></select><span class="hint">Pick one if the TV cuts off the edges of the picture.</span></label>
+      </div>
       <p class="muted">Screen schedule. Times are 24-hour (22:30). Leave blank to never turn off. The screen is never turned off while you're using the desktop.</p>
       <div class="row two">
         <label>Screen off at <input name="display.screen_off" type="time"></label>

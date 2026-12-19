@@ -28,9 +28,16 @@
 @font-face { font-family: "Exo 2"; font-weight: 600; src: url("/static/fonts/Exo_2_600.woff2") format("woff2"); font-display: swap; }
 @font-face { font-family: "Share Tech Mono"; src: url("/static/fonts/Share_Tech_Mono_400.woff2") format("woff2"); font-display: swap; }
 
-html { font-size: 0.8333vw; }              /* 16px at 1920 wide */
+/* Two things the settings page can change (Display): --safe leaves an empty margin all round for a TV
+   that cuts off the edges of the picture (0.05 = 5% of each side), and --zoom makes all the type bigger.
+   Everything is sized in rem, so both simply change what 1rem is. */
+html { font-size: calc(0.8333vw * (1 - 2 * var(--safe, 0)) * var(--zoom, 1)); }   /* 16px at 1920 wide */
 * { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; width: 100vw; height: 100vh; overflow: hidden; background: var(--bg); }
+html { margin: 0; padding: 0; width: 100vw; height: 100vh; overflow: hidden; background: var(--bg); }
+body { margin: 0; padding: 0; overflow: hidden; background: var(--bg); position: fixed;
+  left: calc(100vw * var(--safe, 0)); top: calc(100vh * var(--safe, 0));
+  width: calc(100vw * (1 - 2 * var(--safe, 0))); height: calc(100vh * (1 - 2 * var(--safe, 0))); }
+body.safe-edge { transform: translate(0, 0); }   /* full-screen layers (scores, cameras, storm warning) then fill this box, not the whole screen */
 body {
   color: var(--text);
   font-family: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -42,7 +49,7 @@ body.show-cursor { cursor: auto; }
 
 .board {
   display: grid;
-  width: 100vw; height: 100vh; padding: var(--gap); gap: var(--gap);
+  width: 100%; height: 100%; padding: var(--gap); gap: var(--gap);
   grid-template-columns: repeat(12, 1fr);
   grid-template-rows: 13.75rem 1fr 21.25rem 4.5rem;
 }
@@ -280,7 +287,7 @@ body.night .weather .now-icon * { animation: none !important; }
 .chip svg { width: 1.1rem; height: 1.1rem; }
 .hourly { list-style: none; margin: 0 0 0.2rem; padding: 0.4rem 0 0.45rem; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0.2rem; border-top: 1px solid var(--panel-edge); border-bottom: 1px solid var(--panel-edge); }
 .hourly li { display: flex; flex-direction: column; align-items: center; gap: 0.15rem; font-size: 0.95rem; color: var(--text-2); }
-.hourly li .h { font-size: 0.85rem; color: var(--muted); }
+.hourly li .h { font-size: 0.85rem; color: var(--muted); white-space: nowrap; }
 .hourly li .icon { width: 1.7rem; height: 1.7rem; color: var(--text-2); }
 .hourly li .icon svg { width: 100%; height: 100%; }
 .hourly li .t { font-size: 1.05rem; color: var(--text); font-weight: 500; }
@@ -524,6 +531,7 @@ body.show-cursor .corner-buttons .corner-row .corner, body.show-cursor .corner-b
 @media (max-width: 900px) and (orientation: portrait) {
   html { font-size: 2.6vw; }
   html, body { height: auto; overflow: auto; }
+  body { position: static; width: auto; }
   body { cursor: auto; }
   .board { display: flex; flex-direction: column; height: auto; }
   .panel { min-height: 14rem; }
@@ -590,9 +598,11 @@ body.page-weather .wx-slide.wipe::after { content: ""; position: absolute; top: 
 body.page-weather .wx-today { display: grid; grid-template-columns: 1.15fr 1fr; grid-template-rows: auto auto 1fr auto; grid-template-areas: "now sun" "today today" "parts parts" "hourly hourly"; column-gap: 1.5rem; }
 body.page-weather .wx-today .now { grid-area: now; gap: 1.4rem; margin-top: 0; }
 body.page-weather .wx-today .sun-row { grid-area: sun; align-self: center; min-height: 0; margin: 0; gap: 1rem; }
-body.page-weather .wx-today .today-line { grid-area: today; font-size: 1.45rem; margin: 0.5rem 0 0.4rem; padding-top: 0.5rem; border-top: 1px solid var(--panel-edge); }
+body.page-weather .wx-today .today-line { grid-area: today; font-size: 1.45rem; margin: 0.5rem 0 0.4rem; padding-top: 0.5rem; border-top: 1px solid var(--panel-edge); min-height: 2.45rem; }  /* never squeezed away when the type is set larger */
 body.page-weather .wx-today .hourly { grid-area: hourly; }
-body.page-weather .wx-parts { grid-area: parts; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.6rem; margin: 0.2rem 0 0.8rem; }
+body.page-weather .wx-parts { grid-area: parts; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.6rem; margin: 0.2rem 0 0.8rem; min-height: 0; }
+body.page-weather .wx-part { min-height: 0; overflow: hidden; }
+body.page-weather .wx-part .icon { flex: 0 1 4.6rem; min-height: 1.6rem; height: auto; }  /* the picture gives way first when room is short */
 .wx-part { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.35rem; padding: 0.8rem 0.8rem; border-radius: 0.8rem; background: rgba(255,255,255,0.04); border: 1px solid var(--panel-edge); min-width: 0; text-align: center; }
 .wx-part .n { font-size: 0.9rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .wx-part .icon { width: 4.6rem; height: 4.6rem; color: var(--text-2); margin: 0.3rem 0; }
@@ -673,6 +683,30 @@ body.page-family .todo-list li { font-size: 1.5rem; padding: 0.45rem 0; }
 body.page-family .packages li { font-size: 1.35rem; }
 body.page-family .notes { font-size: 1.35rem; -webkit-line-clamp: 6; }
 body.page-family .todo-list:empty::before { content: "Nothing on the list"; color: var(--muted); font-size: 1.3rem; }
+/* Month grid (Settings > Calendars > "On the Family page"): the calendar takes two thirds of the page,
+   and the chores and the to-do list share the last third, one above the other. */
+.month { display: none; }
+body.page-family.cal-month .calendar .agenda { display: none; }
+body.page-family.cal-month .calendar .month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: auto repeat(var(--weeks, 5), minmax(0, 1fr)); gap: 0.35rem; height: calc(100% - 2.25rem); }
+.month .mhead { font-size: 1rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); padding: 0 0.5rem 0.15rem; }
+.month .mday { min-width: 0; min-height: 0; overflow: hidden; border-radius: 0.6rem; background: rgba(255,255,255,0.035); border: 1px solid var(--panel-edge); padding: 0.3rem 0.45rem; display: flex; flex-direction: column; gap: 0.2rem; }
+.month .mday.past { opacity: 0.45; }
+.month .mday.today { border-color: var(--accent); background: rgba(90,169,255,0.12); }
+.month .mnum { font-size: 1.3rem; font-weight: 600; color: var(--text-2); line-height: 1.15; }
+.month .mday.today .mnum { color: var(--accent); }
+.month .mday.first .mnum { color: var(--text); }
+.month .mev { font-size: 1.15rem; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 0.45rem; border-left: 0.25rem solid var(--cal, var(--accent)); }
+.month .mev b { font-weight: 600; color: var(--text-2); }
+.month .mev.allday { border-left: 0; padding: 0.05rem 0.45rem; border-radius: 0.35rem; background: color-mix(in srgb, var(--cal, var(--accent)) 32%, transparent); }
+.month .mev.over { opacity: 0.5; }
+.month .more { font-size: 1rem; color: var(--muted); padding-left: 0.45rem; }
+body.pg.page-family.cal-month .board { grid-template-rows: 7.6rem 1fr 1fr 4.5rem; }
+body.pg.page-family.cal-month.no-news .board { grid-template-rows: 7.6rem 1fr 1fr; }
+body.pg.page-family.cal-month .ticker { grid-row: 4; }
+body.page-family.cal-month:not(.no-calendar) .calendar { grid-column: 1 / 9; grid-row: 2 / 4; }
+body.page-family.cal-month:not(.no-calendar):not(.no-todo) .todo { grid-column: 9 / 13; grid-row: 2 / 4; }
+body.page-family.cal-month.no-todo:not(.has-chores) .calendar { grid-column: 1 / 13; }
+body.page-family.cal-month.no-calendar .todo { grid-row: 2 / 4; }
 /* chore chart (Chores tab on the phone): its own column on the Family page whenever there are chores */
 .chores { display: none; }
 body.page-family.has-chores .chores { display: block; grid-column: 5 / 9; grid-row: 2; }
@@ -683,6 +717,12 @@ body.page-family.has-chores.no-calendar .todo { grid-column: 7 / 13; }
 body.page-family.has-chores.no-todo .calendar { grid-column: 1 / 7; }
 body.page-family.has-chores.no-todo .chores { grid-column: 7 / 13; }
 body.page-family.has-chores.no-calendar.no-todo .chores { grid-column: 1 / 13; }
+body.page-family.cal-month.has-chores .chores { grid-row: 2 / 4; }
+body.page-family.cal-month.has-chores:not(.no-calendar) .calendar { grid-column: 1 / 9; grid-row: 2 / 4; }
+body.page-family.cal-month.has-chores:not(.no-calendar) .chores { grid-column: 9 / 13; grid-row: 2; }
+body.page-family.cal-month.has-chores:not(.no-calendar):not(.no-todo) .todo { grid-column: 9 / 13; grid-row: 3; }
+body.page-family.cal-month.has-chores:not(.no-calendar).no-todo .chores { grid-row: 2 / 4; }
+body.pg.has-alert.page-family.cal-month.has-chores:not(.no-calendar):not(.no-todo) .todo { padding-top: 1.25rem; }  /* the storm banner is above the chores, not above this */
 .chores-list { display: flex; flex-direction: column; gap: 1.1rem; overflow-y: auto; height: calc(100% - 2.25rem); scrollbar-width: none; }
 .chores-list .none { color: var(--muted); font-size: 1.3rem; }
 .chore-person .who { display: flex; align-items: baseline; gap: 0.7rem; }
@@ -690,10 +730,14 @@ body.page-family.has-chores.no-calendar.no-todo .chores { grid-column: 1 / 13; }
 .chore-person .who .tally { font-size: 1.15rem; color: var(--text-2); }
 .chore-person .who .week { margin-left: auto; font-size: 1.05rem; color: var(--muted); white-space: nowrap; }
 .chore-person.all-done .who .tally { color: var(--up); font-weight: 600; }
+.chore-person .who .stars { margin-left: auto; font-size: 1.25rem; font-weight: 600; color: var(--warn); white-space: nowrap; }
+.chore-person .who .stars small { font-size: 1.05rem; font-weight: 400; color: var(--muted); }
+.chore-person li .pts { font-size: 1.15rem; color: var(--warn); white-space: nowrap; }
+.chore-person li.done .pts { color: var(--muted); }
 .chore-person .bar { height: 0.35rem; border-radius: 0.2rem; background: rgba(255,255,255,0.08); margin: 0.35rem 0 0.3rem; overflow: hidden; }
 .chore-person .bar i { display: block; height: 100%; background: var(--who, var(--accent)); border-radius: inherit; transition: width 0.6s; }
 .chore-person ul { list-style: none; margin: 0; padding: 0; }
-.chore-person li { display: grid; grid-template-columns: 1.9rem 1fr; gap: 0.6rem; align-items: baseline; font-size: 1.45rem; padding: 0.3rem 0; }
+.chore-person li { display: grid; grid-template-columns: 1.9rem 1fr auto; gap: 0.6rem; align-items: baseline; font-size: 1.45rem; padding: 0.3rem 0; }
 .chore-person li .box { width: 1.35rem; height: 1.35rem; border: 2px solid var(--text-2); border-radius: 0.3rem; display: inline-block; position: relative; top: 0.18rem; }
 .chore-person li.done { color: var(--muted); text-decoration: line-through; }
 .chore-person li.done .box { border-color: var(--up); background: var(--up); }

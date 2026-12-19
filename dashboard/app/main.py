@@ -24,6 +24,7 @@ from . import auth, backup, cameras, globe, health, manage, mock, tunnel
 from .pages import page_response
 from .cache import SourceCache, describe, first_wait, next_interval, refresh_once, run_poller
 from .config import Settings, load_settings
+from .sources import album as album_src
 from .sources import alerts as alerts_src
 from .sources import calendar as calendar_src
 from .sources import news as news_src
@@ -39,6 +40,10 @@ from .sources import weather as weather_src
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("dashboard")
+# The web library would otherwise write the full address of every request into the log, and those
+# addresses carry keys: the stock key, private calendar links, the shared album's link.
+for _noisy in ("httpx", "httpcore"):
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 STARTED = time.time()
@@ -84,6 +89,9 @@ def build_sources(settings: Settings, client: httpx.AsyncClient) -> dict[str, tu
 
         fetchers["art"] = partial(art_src.refresh, client, settings)
 
+    if not settings.mock and album_src.token_of(settings):  # photos from an iCloud shared album
+        fetchers["album"] = partial(album_src.sync, client, settings)
+
     # Optional sources: skip entirely when the panel is off or nothing is configured.
     if not (settings.panel("alerts") and settings.cfg["weather"].get("alerts", True)):
         fetchers.pop("alerts")
@@ -94,6 +102,8 @@ def build_sources(settings: Settings, client: httpx.AsyncClient) -> dict[str, tu
     for name in ("radar", "stocks", "calendar", "news", "photos"):
         if not settings.panel(name):
             fetchers.pop(name, None)
+    if "photos" not in fetchers:
+        fetchers.pop("album", None)
 
     intervals = {
         "weather": lambda: minutes("weather") * 60,
@@ -108,6 +118,7 @@ def build_sources(settings: Settings, client: httpx.AsyncClient) -> dict[str, tu
         "art": lambda: 24 * 3600.0,
         "packages": lambda: packages_src.REFRESH_MINUTES * 60.0,
         "markets": lambda: markets_src.interval_seconds(settings),
+        "album": lambda: album_src.REFRESH_MINUTES * 60.0,
     }
     sources = {name: (SourceCache(name, intervals[name]), fetchers[name]) for name in fetchers}
     for name in PERSISTED_SOURCES:  # remembered across restarts so a reboot shows last night's data, not "no data"
@@ -121,6 +132,18 @@ def build_sources(settings: Settings, client: httpx.AsyncClient) -> dict[str, tu
         sources["alerts"][0].live = alerts_src.current
     if "stocks" in sources:  # the wait is cut short at the bell, so judge "out of date" by the plain refresh time
         sources["stocks"][0].max_age = lambda: 3 * 60 * float(settings.cfg["stocks"]["refresh_minutes_open" if stocks_src.market_open() else "refresh_minutes_closed"])
+    if "album" in sources:  # new album photos should reach the slideshow straight away, not at the next scan
+        a_cache, a_fetch = sources["album"]
+        p_cache, p_fetch = sources["photos"]
+
+        async def album_then_scan() -> dict:
+            result = await a_fetch()
+            if result.get("added") or result.get("removed"):
+                asyncio.create_task(refresh_once(p_cache, p_fetch), name="photos-after-album")
+            return result
+
+        sources["album"] = (a_cache, album_then_scan)
+        a_cache.interval = lambda: album_src.interval_seconds(a_cache)
     if "sports" in sources:  # poll faster while a game is live
         cache = sources["sports"][0]
         cache.interval = lambda: sports_src.interval_seconds(settings, cache)
@@ -150,7 +173,7 @@ COMMON_SETTINGS = ("location", "units", "clock", "panels", "pages")
 SOURCE_SETTINGS = {
     "weather": ("weather",), "alerts": ("weather",), "radar": ("radar",), "stocks": ("stocks",),
     "calendar": ("calendars", "calendar", "countdowns"), "news": ("news",), "photos": ("photos",), "art": ("photos",),
-    "sports": ("sports",), "nowplaying": ("now_playing",), "packages": ("todo",), "markets": ("markets",),
+    "sports": ("sports",), "nowplaying": ("now_playing",), "packages": ("todo",), "markets": ("markets",), "album": ("photos",),
 }
 SOURCE_KEYS = {"stocks": ("finnhub_key",), "calendar": ("ics_url",), "nowplaying": ("spotify_client_id",), "packages": ("track17_key",)}
 
@@ -354,6 +377,7 @@ app.include_router(manage.router)  # literal routes first; the /api/{name} catch
 app.include_router(cameras.router)
 app.include_router(backup.router)
 app.include_router(health.router)
+app.include_router(album_src.router)
 app.add_middleware(
     globe.GlobeProxy, client_getter=lambda: app.state.client,
     port_getter=lambda: int((app.state.settings.cfg.get("globe") or {}).get("port") or globe.DEFAULT_PORT),

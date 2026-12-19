@@ -433,6 +433,13 @@ async def chores_delete(request: Request, chore_id: str):
     return _chores_reply(request, await _chores_store(request).update(lambda d: {**d, "chores": [c for c in d.get("chores") or [] if c.get("id") != chore_id]}))
 
 
+@router.post("/api/chores/points/reset")
+async def chores_points_reset(request: Request):
+    """Start everyone's points total again from zero."""
+    require_pin(request)
+    return _chores_reply(request, await _chores_store(request).update(chores_mod.reset_points))
+
+
 @router.post("/api/chores/{chore_id}/done")
 async def chores_done(request: Request, chore_id: str):
     """Tick (or untick) one of today's chores."""
@@ -657,7 +664,9 @@ def editable_config(settings: Settings) -> dict[str, Any]:
         "radar": {k: c["radar"].get(k, DEFAULTS["radar"][k]) for k in ("provider", "zoom")},
         "stocks": {"symbols": symbols},
         "calendars": [{"name": x.get("name", ""), "url": x.get("url", ""), "color": x.get("color", "")} for x in (c.get("calendars") or []) if isinstance(x, dict)],
-        "calendar": {"days_ahead": c["calendar"].get("days_ahead", DEFAULTS["calendar"]["days_ahead"])},
+        "calendar": {"days_ahead": c["calendar"].get("days_ahead", DEFAULTS["calendar"]["days_ahead"]),
+                     "family_view": "list" if str(c["calendar"].get("family_view") or "").lower() == "list" else "month",
+                     "week_start": "monday" if str(c["calendar"].get("week_start") or "").lower() == "monday" else "sunday"},
         "countdowns": [{"title": x.get("title", ""), "date": str(x.get("date", "")), "icon": x.get("icon", "")} for x in (c.get("countdowns") or []) if isinstance(x, dict)],
         "sports": {"teams": [{"sport": t.get("sport", ""), "league": t.get("league", ""), "team": str(t.get("team", t.get("team_id", ""))), "name": t.get("name", "")} for t in (sports_cfg.get("teams") or []) if isinstance(t, dict)]},
         "pages": {**DEFAULTS["pages"], **(c.get("pages") or {})},
@@ -669,7 +678,7 @@ def editable_config(settings: Settings) -> dict[str, Any]:
         "photos": {k: c["photos"].get(k, DEFAULTS["photos"][k]) for k in ("seconds_per_photo", "order", "max_upload_mb", "fit", "art", "art_every", "artists", "art_sources", "captions", "memories")},
         "todo": {"max_items": (c.get("todo") or {}).get("max_items", 8)},
         "now_playing": {"provider": (c.get("now_playing") or {}).get("provider", "off"), "device_name": (c.get("now_playing") or {}).get("device_name") or "Dashboard"},
-        "display": {k: c["display"].get(k, DEFAULTS["display"][k]) for k in ("reload_at", "screen_off", "screen_on", "dim_from", "dim_level", "night_mode", "night_from", "night_to", "control", "start_at_login", "locked_kiosk", "stop_idle_lock")},
+        "display": {k: c["display"].get(k, DEFAULTS["display"][k]) for k in ("reload_at", "screen_off", "screen_on", "dim_from", "dim_level", "night_mode", "night_from", "night_to", "control", "start_at_login", "locked_kiosk", "stop_idle_lock", "text_size", "safe_edge")},
     }
 
 
@@ -818,6 +827,13 @@ def validate_config(body: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
         clean["calendars"] = cals
     if "calendar" in body:
         clean["calendar"] = {"days_ahead": int(num("calendar", "days_ahead", 1, 14, int) or 7)}  # max_events is no longer used: the list scrolls
+        for key, allowed in (("family_view", ("month", "list")), ("week_start", ("sunday", "monday"))):
+            if isinstance(body["calendar"], dict) and key in body["calendar"]:  # an older copy of the page does not send these
+                value = str(body["calendar"][key] or "").strip().lower()
+                if value not in allowed:
+                    errors.append(f"calendar.{key} must be one of: {', '.join(allowed)}")
+                else:
+                    clean["calendar"][key] = value
     if "countdowns" in body:
         cds = []
         for i, cd in enumerate(body["countdowns"] or []):
@@ -901,8 +917,21 @@ def validate_config(body: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
         out["start_at_login"] = bool(d.get("start_at_login", True))
         out["locked_kiosk"] = bool(d.get("locked_kiosk", False))
         out["stop_idle_lock"] = bool(d.get("stop_idle_lock", True))
+        if "text_size" in d:  # an older copy of the page does not send these two
+            size = str(d.get("text_size") or "normal").strip().lower()
+            if size not in TEXT_SIZES:
+                errors.append(f"display.text_size must be one of: {', '.join(TEXT_SIZES)}")
+            else:
+                out["text_size"] = size
+        if d.get("safe_edge") not in (None, ""):
+            edge = num("display", "safe_edge", 0, 8)
+            if edge is not None:
+                out["safe_edge"] = round(edge, 1)
         clean["display"] = out
     return clean, errors
+
+
+TEXT_SIZES = ("normal", "large", "xlarge")  # the TV page turns these into a zoom (static/app.js, applyScreenFit)
 
 
 def _quote_times(value: Any) -> Any:

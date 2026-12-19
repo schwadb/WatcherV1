@@ -169,3 +169,4 @@ code { background: #0d1117; border: 1px solid var(--edge); border-radius: 6px; p
 .health small { opacity: 0.75; }
 .status.bad { color: #ffb4a8; }
 .item.backup-row { grid-template-columns: minmax(0, 1fr) auto; }
+.todo li .pts { color: var(--text-2); font-size: 0.8rem; white-space: nowrap; }

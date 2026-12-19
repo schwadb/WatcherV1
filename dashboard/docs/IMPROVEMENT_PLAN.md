@@ -128,6 +128,38 @@ security and operations).
 - Left as it is: Microsoft's .NET installer script and Node.js are fetched over
   https from their makers (Node.js is checked against its published checksums).
 
+**19 December 2026: Step 4 is done, apart from what was skipped on purpose.**
+
+- Added: **photos from an iCloud Shared Album** (Photos tab → Shared album). Paste the
+  album's public link and the TV follows it: new photos arrive within half an hour,
+  removed ones leave. Checked against made-up answers shaped like Apple's; **not yet
+  tried against a real album**, so treat the first use as the real test.
+  Google Photos albums cannot be followed: Google closed that door on 31 March 2025.
+- Added: a **month grid on the Family page** (five weeks from this week, today
+  outlined), with the chore chart above the to-do list beside it. Settings → Calendars
+  switches back to the day list and picks Sunday or Monday as the first day.
+- Added: **Text size** (Normal, Large, Extra large) and **Empty margin round the edge**
+  (0 to 5%) under Settings → Screen & desktop. Both are off by default, so nothing
+  changes until you pick one. The "less on screen" pass is the larger sizes: each panel
+  shows fewer rows instead of smaller ones. The weather page was fixed so its summary
+  line is never squeezed out.
+- Added: **optional chore points**: a number per chore, a star count per person for the
+  week and in all, and a button to start the totals again.
+- Added: **a second scores source for the NHL and MLB** (the leagues' own free
+  scoreboards), used by itself when ESPN does not answer and said so on the board.
+  Built from real answers fetched from both.
+- Not built, and why:
+  - A second source for the other leagues: the NBA's own feed refused the test
+    connection, and the NFL and the colleges publish no free feed.
+  - A second package tracker: every one found needs its own sign-up and key, just like
+    the one already used, so nothing could "switch on by itself".
+  - Travel time, two-way calendar sync, dinner plan and grocery list: you chose to
+    skip these.
+- Found and fixed along the way: the address of every web request was being written
+  to the system log, which put the stock-quote key and the private calendar links in
+  it. Those lines are no longer written. Old log lines remain until the journal
+  rotates; they are readable only by people who can already log in to the computer.
+
 Answers to the open questions: remote access is off; the TV is an LCD/LED Toshiba, so
 burn-in is not a concern; the family features wanted are chores and adding events.
 
@@ -316,13 +348,13 @@ Listed in the order I would build them. All are managed from the phone page.
 | Feature | Why | Size |
 |---|---|---|
 | **Add a calendar event from the phone page** (first part done: events kept on the dashboard) | The biggest gap against every paid board. Start with events stored on the dashboard itself, then two-way Google Calendar if you want it | M, then L |
-| **Chores and routines** (done, without points) with a tick-off on the phone, a "who has done what" panel on the Family page, and optional points | The feature paid boards are built around | L |
+| **Chores and routines** (done, points included) with a tick-off on the phone, a "who has done what" panel on the Family page, and optional points | The feature paid boards are built around | L |
 | **Dinner plan for the week and a shared grocery list** (not wanted for now) | What the one detailed review says its household actually uses | M |
-| **Photos from a shared album** (Immich, or an iCloud or Google shared album) | No more uploading by hand | M |
-| **Month view on the Family page** | Reads better from across the room than a list | M |
-| **Bigger type, a 5% safe edge, and a "less on screen" pass on each page** | Backed by TV design guidance | M |
-| **Travel time to work or school in the morning** | DAKboard has it; needs a free maps key | M |
-| **Fallbacks for fragile sources** | A second scores source and a second package tracker, switched on by themselves when the first fails | M each |
+| **Photos from a shared album** (done for iCloud; Google closed its door in 2025; Immich not asked for) | No more uploading by hand | M |
+| **Month view on the Family page** (done) | Reads better from across the room than a list | M |
+| **Bigger type, a 5% safe edge, and a "less on screen" pass on each page** (done as two settings, off by default) | Backed by TV design guidance | M |
+| **Travel time to work or school in the morning** (skipped by choice) | DAKboard has it; needs a free maps key | M |
+| **Fallbacks for fragile sources** (done for NHL and MLB scores; nothing free exists for the rest) | A second scores source and a second package tracker, switched on by themselves when the first fails | M each |
 
 **Probably not worth it for this setup**
 

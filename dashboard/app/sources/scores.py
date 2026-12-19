@@ -5,14 +5,19 @@ Sports teams) are listed first and flagged `mine`.
 """
 from __future__ import annotations
 
+import logging
 import time
 from datetime import datetime, timezone
 from typing import Any
 
 import httpx
 
+from ..cache import describe
 from ..config import Settings
+from . import scores_backup
 from .sports import HEADERS, teams as my_teams
+
+log = logging.getLogger("dashboard")
 
 SCOREBOARD = "https://site.web.api.espn.com/apis/site/v2/sports/{sport}/{league}/scoreboard"
 # key -> (sport, league, label, extra query params)
@@ -128,9 +133,23 @@ async def fetch_league(client: httpx.AsyncClient, settings: Settings, key: str) 
     if cached and time.time() - cached[0] < (TTL_LIVE if cached[1].get("live") else TTL_IDLE):
         return cached[1]
     sport, league, label, params = LEAGUES[key]
-    resp = await client.get(SCOREBOARD.format(sport=sport, league=league), params=params or None, headers=HEADERS, timeout=20)
-    resp.raise_for_status()
-    data = parse_scoreboard(resp.json(), mine_for(settings, key))
+    mine = mine_for(settings, key)
+    try:
+        resp = await client.get(SCOREBOARD.format(sport=sport, league=league), params=params or None, headers=HEADERS, timeout=20)
+        resp.raise_for_status()
+        data = parse_scoreboard(resp.json(), mine)
+    except (httpx.HTTPError, ValueError) as first:
+        # The usual source did not answer. The NHL and MLB publish their own free scoreboards; the other leagues do not.
+        if key not in scores_backup.SOURCES:
+            raise
+        name, fetch_backup = scores_backup.SOURCES[key]
+        try:
+            data = await fetch_backup(client, settings, mine)
+        except (httpx.HTTPError, ValueError) as second:
+            log.warning("scores: %s: the usual source failed (%s) and so did %s (%s)", label, describe(first), name, describe(second))
+            raise first from None
+        log.warning("scores: %s: the usual source did not answer (%s); showing %s instead", label, describe(first), name)
+        data.update(source=name, note=f"From {name} while the usual scores source is not answering.")
     data.update(league=key, label=label)
     _cache[key] = (time.time(), data)
     return data
@@ -232,14 +251,19 @@ async def fetch_all(client: httpx.AsyncClient, settings: Settings) -> dict[str, 
 
     keys = enabled_leagues(settings)
     results = await asyncio.gather(*(fetch_any(client, settings, k) for k in keys), return_exceptions=True)
-    sections, games, errors = [], [], []
+    sections, games, errors, borrowed = [], [], [], []
     for key, res in zip(keys, results):
         if isinstance(res, BaseException):
             errors.append(f"{label_for(key)}: {res}")
             continue
+        if res.get("source"):
+            borrowed.append(f"{label_for(key)} from {res['source']}")
         sections.append({"key": key, "label": label_for(key), "count": len(res["games"]), "live": res.get("live", 0)})
         for g in res["games"]:
             games.append({**g, "league": key, "league_label": label_for(key)})
     order = {"in": 0, "pre": 1, "post": 2}
     games.sort(key=lambda g: (not g["mine"], order.get(g["state"], 3), g["date"] or ""))
-    return {"league": "all", "label": "All", "games": games, "sections": sections, "errors": errors, "live": sum(1 for g in games if g["state"] == "in"), "week": None, "fetched_at": datetime.now(timezone.utc).isoformat()}
+    out = {"league": "all", "label": "All", "games": games, "sections": sections, "errors": errors, "live": sum(1 for g in games if g["state"] == "in"), "week": None, "fetched_at": datetime.now(timezone.utc).isoformat()}
+    if borrowed:
+        out["note"] = f"{' and '.join(borrowed)} while the usual scores source is not answering."
+    return out

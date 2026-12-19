@@ -13,11 +13,12 @@ from typing import Any
 
 from .store import JsonStore
 
-EMPTY: dict[str, Any] = {"people": [], "chores": [], "done": {}}
+EMPTY: dict[str, Any] = {"people": [], "chores": [], "done": {}, "points": {}}
 COLORS = ["#5aa9ff", "#f5b942", "#3ecf8e", "#ff6b6b", "#b06cff", "#4dd0e1", "#ff9f5a", "#e87bd1"]
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 MAX_PEOPLE = 12
 MAX_CHORES = 100
+MAX_POINTS = 100             # the most one chore can be worth; 0 means the chore has no points
 KEEP_DAYS = 35               # ticks older than this are forgotten
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -71,7 +72,12 @@ def clean_chore(body: Any, people: list[dict[str, Any]]) -> tuple[dict[str, Any]
     if not isinstance(raw, list) or any(not isinstance(d, int) or isinstance(d, bool) or not 0 <= d <= 6 for d in raw):
         return None, "Pick the days from Monday to Sunday."
     days = sorted(set(raw))
-    return {"title": title, "who": who, "days": [] if len(days) == 7 else days}, None  # [] means every day
+    points = body.get("points")
+    if points in (None, ""):
+        points = 0
+    if not isinstance(points, int) or isinstance(points, bool) or not 0 <= points <= MAX_POINTS:
+        return None, f"Points are a whole number from 0 to {MAX_POINTS}."
+    return {"title": title, "who": who, "days": [] if len(days) == 7 else days, "points": points}, None  # [] means every day
 
 
 def due(chore: dict[str, Any], day: date) -> bool:
@@ -103,20 +109,37 @@ def set_done(data: dict[str, Any], chore_id: str, day: date, done: bool) -> dict
         raise LookupError("That chore is not for today.")
     ticks = dict(data.get("done") or {})
     today = dict(ticks.get(day.isoformat()) or {})
+    totals = dict(data.get("points") or {})
+    before = today.get(chore_id)
+    if before is not None:  # take back what the earlier tick earned, whatever the chore is worth now
+        earner = (before or {}).get("who") or ""
+        totals[earner] = totals.get(earner, 0) - _points(before)
+        today.pop(chore_id)
     if done:
-        today[chore_id] = {"who": chore.get("who") or ""}
-    else:
-        today.pop(chore_id, None)
+        who = chore.get("who") or ""
+        worth = _points(chore) if who else 0  # a chore that is everyone's earns nobody points
+        today[chore_id] = {"who": who, "points": worth}
+        totals[who] = totals.get(who, 0) + worth
     ticks[day.isoformat()] = today
     cutoff = (day - timedelta(days=KEEP_DAYS)).isoformat()
-    return {**data, "done": {d: v for d, v in ticks.items() if d >= cutoff and v}}
+    return {**data, "done": {d: v for d, v in ticks.items() if d >= cutoff and v}, "points": {k: v for k, v in totals.items() if k and v > 0}}
+
+
+def _points(row: Any) -> int:
+    value = (row or {}).get("points") if isinstance(row, dict) else 0
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= MAX_POINTS else 0
+
+
+def reset_points(data: dict[str, Any]) -> dict[str, Any]:
+    """Start everyone's running total again from zero (after a reward, say). This week's ticks stay ticked."""
+    return {**data, "points": {}}
 
 
 def without_people(data: dict[str, Any], people: list[dict[str, Any]]) -> dict[str, Any]:
     """Save a new list of people. Chores of someone who left the list become everyone's."""
     ids = {p["id"] for p in people}
     chores = [{**c, "who": c.get("who") if c.get("who") in ids else ""} for c in data.get("chores") or []]
-    return {**data, "people": people, "chores": chores}
+    return {**data, "people": people, "chores": chores, "points": {k: v for k, v in (data.get("points") or {}).items() if k in ids}}
 
 
 def view(data: dict[str, Any], today: date) -> dict[str, Any]:
@@ -129,17 +152,27 @@ def view(data: dict[str, Any], today: date) -> dict[str, Any]:
     todays = sorted((c for c in chores if due(c, today)), key=lambda c: (order.get(c.get("who") or "", len(order)), c["title"].lower()))
     monday = week_start(today)
     week: dict[str, int] = {}
+    week_points: dict[str, int] = {}
     for offset in range((today - monday).days + 1):
         for tick in (ticks.get((monday + timedelta(days=offset)).isoformat()) or {}).values():
             who = (tick or {}).get("who") or ""
             week[who] = week.get(who, 0) + 1
-    rows = [{"id": c["id"], "title": c["title"], "who": c.get("who") or "", "done": c["id"] in ticked} for c in todays]
+            week_points[who] = week_points.get(who, 0) + _points(tick)
+    totals = data.get("points") if isinstance(data.get("points"), dict) else {}
+    rows = [{"id": c["id"], "title": c["title"], "who": c.get("who") or "", "done": c["id"] in ticked, "points": _points(c) if c.get("who") else 0} for c in todays]
     return {
         "date": today.isoformat(),
-        "people": [{**p, "total": sum(1 for r in rows if r["who"] == p["id"]), "done": sum(1 for r in rows if r["who"] == p["id"] and r["done"]), "week": week.get(p["id"], 0)} for p in people],
+        "people": [{**p, "total": sum(1 for r in rows if r["who"] == p["id"]), "done": sum(1 for r in rows if r["who"] == p["id"] and r["done"]), "week": week.get(p["id"], 0),
+                    "points_week": week_points.get(p["id"], 0), "points": max(0, _points_total(totals.get(p["id"])))} for p in people],
         "today": rows,
         "total": len(rows),
         "done": sum(1 for r in rows if r["done"]),
-        "chores": [{"id": c["id"], "title": c["title"], "who": c.get("who") or "", "days": c.get("days") or [], "days_words": days_words(c)}
+        # points are shown only once a chore is worth some, so a family that does not use them never sees the word
+        "uses_points": any(_points(c) and c.get("who") for c in chores) or any(_points_total(v) > 0 for v in totals.values()),
+        "chores": [{"id": c["id"], "title": c["title"], "who": c.get("who") or "", "days": c.get("days") or [], "days_words": days_words(c), "points": _points(c)}
                    for c in sorted(chores, key=lambda c: (order.get(c.get("who") or "", len(order)), c["title"].lower()))],
     }
+
+
+def _points_total(value: Any) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0

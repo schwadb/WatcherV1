@@ -746,9 +746,9 @@ check("chores: two people with the same name, too many people, or nonsense is re
       _ch.clean_people([{"name": "Ann"}, {"name": "ann"}], [])[1] and _ch.clean_people([{"name": f"P{i}"} for i in range(13)], [])[1] and _ch.clean_people("x", [])[1] and _ch.clean_people([], []) == ([], None))
 _a, _b = _ppl[0]["id"], _ppl[1]["id"]
 _c1, _why = _ch.clean_chore({"title": "  Feed   the dog ", "who": _a, "days": [4, 0, 0, 2]}, _ppl)
-check("chores: a chore is tidied, its days sorted without repeats", _why is None and _c1 == {"title": "Feed the dog", "who": _a, "days": [0, 2, 4]})
+check("chores: a chore is tidied, its days sorted without repeats", _why is None and _c1 == {"title": "Feed the dog", "who": _a, "days": [0, 2, 4], "points": 0})
 check("chores: all seven days, or none picked, means every day; no person means everyone",
-      _ch.clean_chore({"title": "x", "days": [0, 1, 2, 3, 4, 5, 6]}, _ppl)[0] == {"title": "x", "who": "", "days": []} and _ch.clean_chore({"title": "x"}, _ppl)[0]["days"] == [])
+      _ch.clean_chore({"title": "x", "days": [0, 1, 2, 3, 4, 5, 6]}, _ppl)[0] == {"title": "x", "who": "", "days": [], "points": 0} and _ch.clean_chore({"title": "x"}, _ppl)[0]["days"] == [])
 _badc = [{"title": ""}, {"title": "x", "who": "nobody"}, {"title": "x", "days": [7]}, {"title": "x", "days": ["Mon"]}, {"title": "x", "days": [True]}, {"title": "x", "days": "1"}, "nonsense"]
 check("chores: no name, an unknown person, or a bad day is refused with a reason", all(_ch.clean_chore(b, _ppl)[0] is None and _ch.clean_chore(b, _ppl)[1] for b in _badc))
 check("chores: the days are said in words", [_ch.days_words({"days": d}) for d in ([], [0, 1, 2, 3, 4], [5, 6], [0, 3])] == ["Every day", "Weekdays", "Weekends", "Mon, Thu"])
@@ -1225,6 +1225,236 @@ check("update button: new code restarts the dashboard; so does code that was fet
 check("update button: a failed download or a failed package install does not restart, and says what happened",
       _up("a", "a", "a", False, True, [])["ok"] is False and _up("a", "b", "a", True, False, []) ["restarting"] is False and "still running" in _up("a", "b", "a", True, False, [])["message"]
       and "install.sh" in _up("a1", "b2", "a1", True, True, ["dashboard/deploy/dashboard.service"])["message"])
+
+# ---- photos from an iCloud shared album (Apple's services are played by a stand-in) -----------------
+from app.sources import album as _alb  # noqa: E402
+def _refused_value(fn):
+    try:
+        fn(); return False
+    except ValueError:
+        return True
+_TOK = "B0a5qXGF1Gabcde"
+check("album: the token is read from a pasted link or on its own, and junk is refused",
+      _alb.parse_link(f"https://www.icloud.com/sharedalbum/#{_TOK}") == _TOK and _alb.parse_link(f"  {_TOK} ") == _TOK and _alb.parse_link(f"https://www.icloud.com/sharedalbum/en-us/#{_TOK};abc") == _TOK
+      and _alb.parse_link("") == "" and _refused_value(lambda: _alb.parse_link("https://photos.google.com/share/xyz")) and _refused_value(lambda: _alb.parse_link("https://example.com/#<script>")))
+check("album: the first server to ask is worked out from the token", _alb.stream_host("B0a5qXGF1Gabcde") == "p36-sharedstreams.icloud.com" and _alb.stream_host("A1zzzzzzzzzzzz") == "p01-sharedstreams.icloud.com")
+check("album: the largest version that a TV can use is chosen",
+      _alb.best_derivative({"342": {"checksum": "s", "width": 456, "height": 342}, "2049": {"checksum": "m", "width": 2732, "height": 2049}, "1536": {"checksum": "ok", "width": 2048, "height": 1536}})["checksum"] == "ok"
+      and _alb.best_derivative({"5000": {"checksum": "huge", "width": 9000, "height": 5000}})["checksum"] == "huge" and _alb.best_derivative({}) is None)
+def _jpeg(color, exif_date=None):
+    buf = _io.BytesIO(); im = _Img.new("RGB", (320, 240), color)
+    if exif_date:
+        ex = im.getexif(); ex.get_ifd(0x8769)[0x9003] = exif_date; im.save(buf, "JPEG", exif=ex)
+    else:
+        im.save(buf, "JPEG")
+    return buf.getvalue()
+_album_now = {"photos": [
+    {"photoGuid": "AAAA-1111-AAAA", "dateCreated": "2019-07-04T18:30:00Z", "caption": "Lake day", "derivatives": {"342": {"checksum": "c1small", "width": 456, "height": 342}, "1536": {"checksum": "c1", "width": 2048, "height": 1536}}},
+    {"photoGuid": "BBBB-2222-BBBB", "dateCreated": "2021-12-25T09:00:00Z", "derivatives": {"1536": {"checksum": "c2", "width": 2048, "height": 1536}}},
+    {"photoGuid": "CCCC-3333-CCCC", "mediaAssetType": "video", "derivatives": {"720": {"checksum": "v1", "width": 1280, "height": 720}}},
+    {"photoGuid": "../../evil", "derivatives": {"1536": {"checksum": "c9", "width": 2048, "height": 1536}}},
+], "streamName": "Family  album"}
+_asked = []
+def _apple(request):
+    host, path = request.url.host, request.url.path
+    _asked.append(f"{request.method} {host}{path}")
+    if host == "p36-sharedstreams.icloud.com":
+        return _hx.Response(330, json={"X-Apple-MMe-Host": "p123-sharedstreams.icloud.com"})
+    if host == "p123-sharedstreams.icloud.com" and path.endswith("/webstream"):
+        return _hx.Response(200, json=_album_now)
+    if host == "p123-sharedstreams.icloud.com" and path.endswith("/webasseturls"):
+        guids = json.loads(request.content)["photoGuids"]
+        items = {"c1": {"url_location": "cvws.icloud-content.com", "url_path": "/S/one.jpg?o=1"}, "c2": {"url_location": "cvws.icloud-content.com", "url_path": "/S/two.jpg"},
+                 "c5": {"url_location": "cvws.icloud-content.com", "url_path": "/S/five.jpg"}, "c9": {"url_location": "evil.example.com", "url_path": "/x.jpg"}}
+        return _hx.Response(200, json={"items": items, "asked": guids})
+    if host == "cvws.icloud-content.com":
+        return _hx.Response(200, content={"/S/one.jpg": _jpeg((200, 30, 30)), "/S/two.jpg": _jpeg((30, 200, 30), "2021:12:25 09:00:00"), "/S/five.jpg": b"this is not a picture"}[path])
+    return _hx.Response(404)
+_aroot = Path(_tmp.mkdtemp()); (_aroot / "data").mkdir(); (_aroot / "photos").mkdir()
+_Img.new("RGB", (64, 48), (9, 9, 9)).save(_aroot / "photos" / "uploaded.jpg")
+_AS = type("S", (), {"cfg": {"photos": {"album_link": f"https://www.icloud.com/sharedalbum/#{_TOK}"}}, "photo_dir": _aroot / "photos", "data_dir": _aroot / "data"})()
+async def _album_sync():
+    async with _hx.AsyncClient(transport=_hx.MockTransport(_apple)) as c:
+        return await _alb.sync(c, _AS)
+_s1 = _aio.run(_album_sync())
+_afiles = lambda: sorted(f.name for f in (_aroot / "photos" / "Shared album").iterdir())  # noqa: E731
+check("album: the photos are fetched into their own folder (Apple's 'ask that server' answer is followed; videos and odd names are skipped)",
+      _s1["name"] == "Family album" and _s1["count"] == 2 and _s1["added"] == 2 and _s1["have"] == 2 and _afiles() == ["AAAA-1111-AAAA.jpg", "BBBB-2222-BBBB.jpg"]
+      and not any("evil" in a for a in _asked) and not (_aroot.parent / "evil.jpg").exists())
+if not checks[-1]: print("   ", _s1, _afiles(), _asked)
+check("album: a photo whose file has no date gets the day Apple reports, so it can be captioned and shown 'on this day'",
+      _ph.exif_info(_aroot / "photos" / "Shared album" / "AAAA-1111-AAAA.jpg")["taken"] == "2019-07-04" and _ph.exif_info(_aroot / "photos" / "Shared album" / "BBBB-2222-BBBB.jpg")["taken"] == "2021-12-25")
+_asked.clear()
+_s2 = _aio.run(_album_sync())
+check("album: checking again fetches nothing that is already here", _s2["added"] == 0 and _s2["have"] == 2 and not any("icloud-content" in a or "webasseturls" in a for a in _asked))
+_album_now["photos"] = [p for p in _album_now["photos"] if p["photoGuid"] != "AAAA-1111-AAAA"] + [{"photoGuid": "EEEE-5555-EEEE", "derivatives": {"1536": {"checksum": "c5", "width": 2048, "height": 1536}}}]
+_s3 = _aio.run(_album_sync())
+check("album: a photo taken out of the album leaves the dashboard; a broken download is skipped; uploaded photos are never touched",
+      _s3["removed"] == 1 and _s3["failed"] == 1 and _afiles() == ["BBBB-2222-BBBB.jpg"] and (_aroot / "photos" / "uploaded.jpg").exists())
+if not checks[-1]: print("   ", _s3, _afiles())
+def _gone(request):
+    return _hx.Response(404)
+async def _album_missing():
+    async with _hx.AsyncClient(transport=_hx.MockTransport(_gone)) as c:
+        try:
+            await _alb.sync(c, _AS)
+        except _alb.AlbumError as exc:
+            return str(exc)
+check("album: when Apple says the album is not there the photos already fetched stay, and the reason is plain", "Public Website" in _aio.run(_album_missing()) and _afiles() == ["BBBB-2222-BBBB.jpg"])
+def _bad_redirect(request):
+    return _hx.Response(330, json={"X-Apple-MMe-Host": "evil.example.com"})
+async def _album_hijack():
+    async with _hx.AsyncClient(transport=_hx.MockTransport(_bad_redirect)) as c:
+        try:
+            await _alb.sync(c, _AS)
+        except _alb.AlbumError as exc:
+            return str(exc)
+check("album: an answer that points at a server that is not Apple's is not followed", "does not recognise" in _aio.run(_album_hijack()))
+check("album: removing the link takes only the album's photos away", _alb.forget(_AS) == 1 and not (_aroot / "photos" / "Shared album").exists() and (_aroot / "photos" / "uploaded.jpg").exists() and not (_aroot / "data" / "album.json").exists())
+_wcp2 = Path(_tmp.mkdtemp()) / "config.yaml"; _wcp2.write_text((ROOT / "config.example.yaml").read_text())
+_manage.write_config(_wcp2, {"photos": {"album_link": f"https://www.icloud.com/sharedalbum/#{_TOK}"}})
+_clean_photos, _ = _manage.validate_config({"photos": {"seconds_per_photo": 30, "order": "name", "max_upload_mb": 25, "fit": "fill", "art": False, "art_every": 4, "artists": ""}})
+_manage.write_config(_wcp2, _clean_photos)
+_after2 = _pyyaml.safe_load(_wcp2.read_text())["photos"]
+check("album: saving the other photo settings does not lose the album link", _after2["album_link"].endswith(_TOK) and _after2["seconds_per_photo"] == 30 and _after2["order"] == "name")
+
+# ---- chore points (optional) --------------------------------------------------------------------
+check("chore points: a chore can be worth points; a fraction, a negative or a huge number is refused",
+      _ch.clean_chore({"title": "x", "who": _a, "points": 5}, _ppl)[0]["points"] == 5 and all(_ch.clean_chore({"title": "x", "points": bad}, _ppl)[0] is None for bad in (1.5, -1, 101, "3", True)))
+_pc = {"people": _ppl, "done": {}, "chores": [{"id": "dog", "title": "Feed the dog", "who": _a, "days": [], "points": 5}, {"id": "bed", "title": "Make bed", "who": _b, "days": [], "points": 2},
+                                              {"id": "tidy", "title": "Tidy up", "who": "", "days": [], "points": 9}, {"id": "plain", "title": "No points", "who": _b, "days": []}]}
+_pv0 = _ch.view(_pc, _sat)
+check("chore points: nothing is said about points until a chore is worth some", _ch.view(_chart, _sat)["uses_points"] is False and _pv0["uses_points"] is True and [r["points"] for r in _pv0["today"]] == [5, 2, 0, 0])
+_pc = _ch.set_done(_pc, "dog", _fri, True)
+_pc = _ch.set_done(_pc, "dog", _sat, True)
+_pc = _ch.set_done(_pc, "dog", _sat, True)   # ticked twice: counted once
+_pc = _ch.set_done(_pc, "bed", _sat, True)
+_pc = _ch.set_done(_pc, "tidy", _sat, True)
+_pc = _ch.set_done(_pc, "plain", _sat, True)
+_pv = _ch.view(_pc, _sat)
+check("chore points: ticks add up for the week and in all; a chore that is everyone's earns nobody points",
+      [(p["points_week"], p["points"]) for p in _pv["people"]] == [(10, 10), (2, 2)] and _pc["points"] == {_a: 10, _b: 2})
+_pc2 = _ch.set_done(_pc, "bed", _sat, False)
+_pc2["chores"][0]["points"] = 50   # the chore is worth more from now on; what was earned stays as it was
+_pc2 = _ch.set_done(_pc2, "dog", _sat, False)
+check("chore points: unticking takes back exactly what that tick earned", [(p["points_week"], p["points"]) for p in _ch.view(_pc2, _sat)["people"]] == [(5, 5), (0, 0)] and _b not in _pc2["points"])
+_pvn = _ch.view(_pc, __import__("datetime").date(2026, 12, 21))
+check("chore points: a new week starts the weekly count again and keeps the running total", [(p["points_week"], p["points"]) for p in _pvn["people"]] == [(0, 10), (0, 2)])
+_pr = _ch.reset_points(_pc)
+check("chore points: starting again from zero clears the totals and leaves the ticks", [(p["points_week"], p["points"], p["done"]) for p in _ch.view(_pr, _sat)["people"]] == [(10, 0, 1), (2, 0, 2)])
+check("chore points: someone who leaves the list takes their total with them", list(_ch.without_people(_pc, [_ppl[0]])["points"]) == [_a])
+check("chore points: a damaged total is read as nothing", _ch.view({**_pc, "points": {_a: "lots", _b: None}}, _sat)["people"][0]["points"] == 0 and _ch.view({**_pc, "points": "junk"}, _sat)["total"] == 4)
+
+# ---- month grid ---------------------------------------------------------------------------------
+_mnow = datetime(2026, 9, 30, 8, 0, tzinfo=_ZI("America/Chicago"))   # a Wednesday
+_mstart, _mend = calendar.month_window(settings, _mnow)
+check("month: the grid starts on the Sunday of this week and runs five weeks", (_mstart.date().isoformat(), _mend.date().isoformat()) == ("2026-09-27", "2026-11-01"))
+_wide1 = calendar.events_from_ics((FX / "calendar.ics").read_bytes(), settings, _mnow, {"name": "Work", "color": "#5aa9ff"}, wide=True)
+_wide2 = calendar.events_from_ics((FX / "calendar2.ics").read_bytes(), settings, _mnow, {"name": "Family", "color": "#f5b942"}, wide=True)
+_grid = calendar.month_grid(_wide1 + _wide2, settings, _mnow)
+_gdays = {d["date"]: d["events"] for d in _grid["days"]}
+check("month: thirty-five days in order, each with its events in short form",
+      len(_grid["days"]) == 35 and _grid["start"] == "2026-09-27" and _grid["weeks"] == 5 and [d["date"] for d in _grid["days"]] == sorted(_gdays)
+      and all(set(e) == {"title", "start", "end", "all_day", "color"} for evs in _gdays.values() for e in evs))
+check("month: a weekly lesson is on every Saturday and a yearly birthday on its day, all-day events first",
+      all(any(e["title"] == "Piano lesson" for e in _gdays[day]) for day in ("2026-10-03", "2026-10-10", "2026-10-17", "2026-10-24", "2026-10-31"))
+      and _gdays["2026-10-04"][0]["title"] == "Grandma's birthday" and _gdays["2026-10-04"][0]["all_day"] is True)
+check("month: earlier days of this week keep their events; the day list still leaves out what is over",
+      len(_gdays["2026-09-28"]) > 0 and calendar.count_listed(_wide1, settings, _mnow) == len(ev1)
+      and calendar.group_by_day(_wide1 + _wide2, settings, _mnow) == days)
+_parsed = calendar.parse((FX / "calendar.ics").read_bytes(), settings, _mnow)
+check("month: parse() gives the day list, the count and the grid together", _parsed["count"] == len(ev1) and len(_parsed["month"]["days"]) == 35 and len(_parsed["days"]) == len(days))
+_monset = type("S", (), {"cfg": {**settings.cfg, "calendar": {**settings.cfg["calendar"], "week_start": "monday"}}, "timezone": settings.timezone})()
+check("month: weeks can start on Monday instead", calendar.month_window(_monset, _mnow)[0].date().isoformat() == "2026-09-28" and calendar.month_grid([], _monset, _mnow)["week_start"] == "monday")
+_sunday = datetime(2026, 10, 4, 9, 0, tzinfo=_ZI("America/Chicago"))
+check("month: on a Sunday the grid starts that day (or the Monday before, when weeks start on Monday)",
+      calendar.month_window(settings, _sunday)[0].date().isoformat() == "2026-10-04" and calendar.month_window(_monset, _sunday)[0].date().isoformat() == "2026-09-28")
+_late = {"title": "Late film", "start": "2026-10-02T22:00:00-05:00", "end": "2026-10-03T01:00:00-05:00", "all_day": False, "date": "2026-10-02", "color": "#fff", "_sort": (datetime(2026, 10, 2, 22, 0, tzinfo=_ZI("America/Chicago")), 1)}
+_lg2 = {d["date"]: d["events"] for d in calendar.month_grid([_late], settings, _mnow)["days"]}
+check("month: an event that runs past midnight shows its time on the first day only", _lg2["2026-10-02"][0]["all_day"] is False and _lg2["2026-10-03"][0]["all_day"] is True)
+_past_local = _ev.for_calendar(_mine, _tz, _now, _ws - _td(days=6), _ws + _td(days=29), "#4dd0e1", keep_past=True)
+check("month: events added on the phone are kept for the grid even once they are over", [e["title"] for e in _past_local if e["date"] == "2026-12-19"][:1] == ["Lunch"] and sum(1 for e in _past_local if e["title"] == "Trash day") == 5)
+
+# ---- text size, screen margin, Family-page calendar ----------------------------------------------
+_dsp = {"reload_at": "03:30", "screen_off": "", "screen_on": "", "dim_from": "", "dim_level": 0.5, "night_mode": True, "night_from": "22:00", "night_to": "06:00", "control": "auto"}
+_dc, _de = _manage.validate_config({"display": {**_dsp, "text_size": "large", "safe_edge": 3.5}})
+check("display: text size and the screen margin are checked and saved", not _de and _dc["display"]["text_size"] == "large" and _dc["display"]["safe_edge"] == 3.5)
+_dc2, _de2 = _manage.validate_config({"display": {**_dsp, "text_size": "huge", "safe_edge": 30}})
+check("display: a made-up size or a margin that would eat the picture is refused", len(_de2) == 2)
+_dc3, _de3 = _manage.validate_config({"display": dict(_dsp)})
+check("display: an older copy of the settings page, which does not send them, leaves them alone", not _de3 and "text_size" not in _dc3["display"] and "safe_edge" not in _dc3["display"])
+_cc, _ce = _manage.validate_config({"calendar": {"days_ahead": 7, "family_view": "list", "week_start": "monday"}})
+_cc2, _ce2 = _manage.validate_config({"calendar": {"days_ahead": 7, "family_view": "year"}})
+_cc3, _ce3 = _manage.validate_config({"calendar": {"days_ahead": 5}})
+check("calendar: the Family-page view and the first day of the week are checked", not _ce and _cc["calendar"] == {"days_ahead": 7, "family_view": "list", "week_start": "monday"} and len(_ce2) == 1 and _cc3["calendar"] == {"days_ahead": 5})
+check("settings: the TV page is told the text size, the margin and the Family-page view", settings.public()["display"]["text_size"] == "normal" and settings.public()["display"]["safe_edge"] == 0 and settings.public()["calendar"]["family_view"] == "month")
+
+# ---- scores: the leagues' own scoreboards, used when the usual source is down --------------------
+from app.sources import scores as _sco, scores_backup as _sbk  # noqa: E402
+_nhl = _sbk.parse_nhl(json.loads((FX / "scores_nhl.json").read_text()), {"TB", "EDM"})
+_nby = {g["away"]["abbr"] + "@" + g["home"]["abbr"]: g for g in _nhl["games"]}
+check("backup scores (NHL): every game is read, live ones counted, my teams first (also under the name ESPN uses)",
+      len(_nhl["games"]) == 9 and _nhl["live"] == 1 and [g["mine"] for g in _nhl["games"]][:3] == [True, True, False] and _nby["TBL@TOR"]["mine"] and _nby["UTA@EDM"]["mine"])
+check("backup scores (NHL): a finished game has its score, the winner and 'Final'",
+      (_nby["BOS@NJD"]["state"], _nby["BOS@NJD"]["detail"], _nby["BOS@NJD"]["home"]["score"], _nby["BOS@NJD"]["away"]["score"], _nby["BOS@NJD"]["home"]["winner"], _nby["BOS@NJD"]["away"]["winner"]) == ("post", "Final", 5, 2, True, False)
+      and _nby["BOS@NJD"]["home"]["name"] == "Devils" and _nby["BOS@NJD"]["tv"] == "NESN, MSGSN")
+check("backup scores (NHL): a game in the break says so; one not yet started has its time, record and no score",
+      (_nby["UTA@EDM"]["state"], _nby["UTA@EDM"]["detail"]) == ("in", "End of 1st") and (_nby["TBL@TOR"]["state"], _nby["TBL@TOR"]["detail"], _nby["TBL@TOR"]["home"]["score"]) == ("pre", "", None)
+      and _nby["TBL@TOR"]["away"]["record"] == "19-11-4" and _nby["TBL@TOR"]["date"].endswith("Z"))
+_nl = {"games": [{"id": 1, "gameState": "LIVE", "homeTeam": {"abbrev": "AAA", "score": 2}, "awayTeam": {"abbrev": "BBB", "score": 2}, "clock": {"timeRemaining": "03:10", "inIntermission": False}, "periodDescriptor": {"number": 4, "periodType": "OT"}},
+                 {"id": 2, "gameState": "OFF", "homeTeam": {"abbrev": "CCC", "score": 3}, "awayTeam": {"abbrev": "DDD", "score": 4}, "gameOutcome": {"lastPeriodType": "SO"}},
+                 {"id": 3, "gameState": "FUT", "gameScheduleState": "PPD", "homeTeam": {"abbrev": "EEE"}, "awayTeam": {"abbrev": "FFF"}}, {"id": 4, "homeTeam": None}, "junk"]}
+_nlg = {g["id"]: g for g in _sbk.parse_nhl(_nl)["games"]}
+check("backup scores (NHL): overtime, a shoot-out and a postponed game read right, and odd rows are skipped",
+      len(_nlg) == 3 and _nlg["1"]["detail"] == "03:10 - OT" and (_nlg["2"]["detail"], _nlg["2"]["away"]["winner"]) == ("Final/SO", True) and (_nlg["3"]["state"], _nlg["3"]["detail"]) == ("post", "Postponed"))
+_mlb = _sbk.parse_mlb(json.loads((FX / "scores_mlb.json").read_text()), {"CHW", "KC"})
+_mby = {g["away"]["abbr"] + "@" + g["home"]["abbr"]: g for g in _mlb["games"]}
+check("backup scores (MLB): finals with the winner, the record and the runs by inning; extra innings are said",
+      (_mby["BOS@TB"]["state"], _mby["BOS@TB"]["detail"], _mby["BOS@TB"]["home"]["score"], _mby["BOS@TB"]["home"]["winner"], _mby["BOS@TB"]["away"]["winner"]) == ("post", "Final", 7, True, False)
+      and _mby["BOS@TB"]["home"]["name"] == "Rays" and _mby["BOS@TB"]["home"]["record"] == "40-25" and sum(_mby["BOS@TB"]["home"]["lines"]) == 7 and _mby["TEX@KC"]["detail"] == "Final/10"
+      and _mby["BOS@TB"]["home"]["logo"].endswith("/139.svg") and _mby["BOS@TB"]["venue"] == "Tropicana Field")
+check("backup scores (MLB): my teams are found under the name ESPN uses, and come first", _mby["ATL@CWS"]["mine"] and _mby["TEX@KC"]["mine"] and not _mby["BOS@TB"]["mine"] and all(g["mine"] for g in _mlb["games"][:2]))
+check("backup scores (MLB): a game in progress, one not started and a postponed one",
+      (_mby["CHC@COL"]["state"], _mby["CHC@COL"]["detail"], _mby["CHC@COL"]["home"]["score"]) == ("in", "Top 7th", 3) and (_mby["HOU@LAA"]["state"], _mby["HOU@LAA"]["detail"], _mby["HOU@LAA"]["home"]["score"]) == ("pre", "", None)
+      and (_mby["STL@NYM"]["state"], _mby["STL@NYM"]["detail"]) == ("post", "Postponed") and _mlb["live"] == 1)
+check("backup scores (MLB): a late game still counts as tonight's until five in the morning",
+      _sbk.mlb_day(settings, datetime(2026, 6, 11, 1, 30, tzinfo=_ZI(settings.timezone))) == "2026-06-10" and _sbk.mlb_day(settings, datetime(2026, 6, 11, 9, 0, tzinfo=_ZI(settings.timezone))) == "2026-06-11")
+check("backup scores: empty or damaged answers give an empty board, not an error", _sbk.parse_nhl({})["games"] == [] and _sbk.parse_mlb({"dates": [None, {"games": [{"teams": "x"}, {}]}]})["games"] == [])
+_asked = []
+def _espn_down(request):
+    _asked.append(request.url.host)
+    if "espn" in request.url.host:
+        return _hx.Response(503)
+    if request.url.host == "api-web.nhle.com":
+        return _hx.Response(200, json=json.loads((FX / "scores_nhl.json").read_text()))
+    return _hx.Response(500)
+async def _scores_when_down(key):
+    _sco._cache.clear()
+    async with _hx.AsyncClient(transport=_hx.MockTransport(_espn_down)) as c:
+        try:
+            return await _sco.fetch_league(c, settings, key)
+        except _hx.HTTPError as exc:
+            return exc
+_fb = _aio.run(_scores_when_down("hockey/nhl"))
+check("backup scores: when the usual source is down the NHL's own scores are shown, and the page says where they came from",
+      isinstance(_fb, dict) and len(_fb["games"]) == 9 and _fb["source"] == "NHL.com" and "NHL.com" in _fb["note"] and _fb["league"] == "hockey/nhl" and _fb["label"] == "NHL")
+_fb2 = _aio.run(_scores_when_down("baseball/mlb"))
+check("backup scores: when both are down, the usual source's error is the one reported", isinstance(_fb2, _hx.HTTPStatusError) and "503" in str(_fb2) and "statsapi.mlb.com" in _asked)
+_asked.clear()
+_fb3 = _aio.run(_scores_when_down("football/nfl"))
+check("backup scores: a league with no second source just reports the error, as before", isinstance(_fb3, _hx.HTTPStatusError) and all("espn" in h for h in _asked))
+def _espn_up(request):
+    _asked.append(request.url.host)
+    return _hx.Response(200, json={"events": []})
+async def _scores_when_up():
+    _sco._cache.clear(); _asked.clear()
+    async with _hx.AsyncClient(transport=_hx.MockTransport(_espn_up)) as c:
+        return await _sco.fetch_league(c, settings, "hockey/nhl")
+_fb4 = _aio.run(_scores_when_up())
+check("backup scores: while the usual source works the second one is never asked", "source" not in _fb4 and all("espn" in h for h in _asked) and len(_asked) == 1)
+_sco._cache.clear()
+
+check("log: the addresses of web requests (which carry keys and private links) are not written to the log", _lg.getLogger("httpx").getEffectiveLevel() >= _lg.WARNING and _lg.getLogger("httpcore").getEffectiveLevel() >= _lg.WARNING)
 
 print(f"\n{sum(checks)}/{len(checks)} checks passed")
 sys.exit(0 if all(checks) else 1)

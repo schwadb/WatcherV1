@@ -1162,9 +1162,47 @@
     }
     $("agenda").dataset.hasData = "1";
     $("agenda").innerHTML = html.join("") || '<div class="none">Nothing coming up</div>';
+    renderMonth(d);
     const cals = d.calendars || [];
     $("cal-legend").innerHTML = cals.length > 1 ? cals.map((c) => `<span><i style="background:${escapeHTML(c.color)}"></i>${escapeHTML(c.name)}${c.ok === false ? " ⚠" : ""}</span>`).join("") : "";
     autoScroll($("agenda"));
+  }
+
+  /** The month grid on the Family page: this week and the four after it. Like the list, it is drawn
+   *  from a saved copy that can be old, so "today" is worked out here and weeks that have passed are dropped. */
+  function fmtTinyTime(date) {  // "9a", "3:30p", or "15:30" on a 24-hour clock: short enough for a grid square
+    const get = fmtParts(date, { hour: "numeric", minute: "2-digit" });
+    if (!hour12()) return `${get("hour")}:${get("minute")}`;
+    return `${get("hour")}${get("minute") === "00" ? "" : ":" + get("minute")}${(get("dayPeriod") || "").slice(0, 1).toLowerCase()}`;
+  }
+  function renderMonth(d) {
+    const el = $("cal-month");
+    const m = d && d.month;
+    const today = todayISO(), now = Date.now();
+    let weeks = [];
+    if (m && Array.isArray(m.days)) for (let i = 0; i + 7 <= m.days.length; i += 7) weeks.push(m.days.slice(i, i + 7));
+    weeks = weeks.filter((w) => w[6].date >= today);
+    const wanted = cfg("calendar.family_view", "month") !== "list";
+    document.body.classList.toggle("cal-month", wanted && weeks.length > 0);  // no grid to draw: the list stays
+    if (!weeks.length) { el.innerHTML = ""; return; }
+    const utc = (iso) => new Date(iso + "T12:00:00Z");
+    const part = (iso, opts) => new Intl.DateTimeFormat("en-US", { ...opts, timeZone: "UTC" }).format(utc(iso));
+    const room = weeks.length >= 5 ? 3 : weeks.length === 4 ? 4 : 6;  // lines of events that fit in one square
+    const head = weeks[0].map((day) => `<div class="mhead">${escapeHTML(part(day.date, { weekday: "short" }))}</div>`).join("");
+    const cells = weeks.map((week, wi) => week.map((day, di) => {
+      const num = Number(day.date.slice(8));
+      const label = (wi === 0 && di === 0) || num === 1 ? `${part(day.date, { month: "short" })} ${num}` : String(num);
+      const events = day.events || [];
+      const shown = events.length > room ? events.slice(0, room - 1) : events;
+      const lines = shown.map((e) => {
+        const over = day.date < today || (day.date === today && !e.all_day && e.end && new Date(e.end).getTime() < now);
+        return `<div class="mev${e.all_day ? " allday" : ""}${over ? " over" : ""}" style="--cal:${escapeHTML(e.color || "var(--accent)")}">${e.all_day ? "" : `<b>${escapeHTML(fmtTinyTime(new Date(e.start)))}</b> `}${escapeHTML(e.title)}</div>`;
+      });
+      if (events.length > shown.length) lines.push(`<div class="more">+${events.length - shown.length} more</div>`);
+      return `<div class="mday${day.date === today ? " today" : ""}${day.date < today ? " past" : ""}${num === 1 ? " first" : ""}"><div class="mnum">${escapeHTML(label)}</div>${lines.join("")}</div>`;
+    }).join("")).join("");
+    el.style.setProperty("--weeks", weeks.length);
+    el.innerHTML = head + cells;
   }
 
   // ---------- news ticker --------------------------------------------------------------------
@@ -2001,19 +2039,20 @@
       drawPageDots();
     }
     const today = d.today || [];
-    const block = (name, color, rows, week) => {
+    const block = (name, color, rows, week, person) => {
+      const stars = d.uses_points && person ? `<span class="stars" title="Points: this week, and the running total">★ ${person.points_week || 0}<small> this week · ${person.points || 0} in all</small></span>` : "";
       const done = rows.filter((r) => r.done).length;
       const items = rows.filter((r) => !r.done).concat(rows.filter((r) => r.done));  // what is left comes first
       return `<div class="chore-person${done === rows.length ? " all-done" : ""}" style="--who:${escapeHTML(color)}">
-        <div class="who"><span class="name">${escapeHTML(name)}</span><span class="tally">${done === rows.length ? "All done ✓" : `${done} of ${rows.length}`}</span>${week ? `<span class="week">${week} done this week</span>` : ""}</div>
+        <div class="who"><span class="name">${escapeHTML(name)}</span><span class="tally">${done === rows.length ? "All done ✓" : `${done} of ${rows.length}`}</span>${stars || (week ? `<span class="week">${week} done this week</span>` : "")}</div>
         <div class="bar"><i style="width:${Math.round((done / rows.length) * 100)}%"></i></div>
-        <ul>${items.map((r) => `<li class="${r.done ? "done" : ""}"><span class="box"></span><span>${escapeHTML(r.title)}</span></li>`).join("")}</ul>
+        <ul>${items.map((r) => `<li class="${r.done ? "done" : ""}"><span class="box"></span><span>${escapeHTML(r.title)}</span>${r.points ? `<span class="pts">★ ${r.points}</span>` : ""}</li>`).join("")}</ul>
       </div>`;
     };
     const blocks = [];
     for (const p of d.people || []) {
       const rows = today.filter((r) => r.who === p.id);
-      if (rows.length) blocks.push(block(p.name, p.color, rows, p.week));
+      if (rows.length) blocks.push(block(p.name, p.color, rows, p.week, p));
     }
     const shared = today.filter((r) => !r.who);
     if (shared.length) blocks.push(block((d.people || []).length ? "Everyone" : "To do today", "", shared, 0));
@@ -2157,6 +2196,15 @@
     for (const [name, on] of Object.entries(panels)) document.body.classList.toggle("no-" + name, on === false);
     if (!cfg("sports_enabled", false)) $("sports").classList.add("hidden");
   }
+  /** Display settings "Text size on the TV" and "Empty margin round the edge" (see the top of styles.css). */
+  const TEXT_ZOOM = { normal: 1, large: 1.08, xlarge: 1.15 };
+  function applyScreenFit() {
+    const d = cfg("display", {}) || {};
+    const edge = Math.max(0, Math.min(8, Number(d.safe_edge) || 0)) / 100;
+    document.documentElement.style.setProperty("--zoom", String(TEXT_ZOOM[d.text_size] || 1));
+    document.documentElement.style.setProperty("--safe", String(edge));
+    document.body.classList.toggle("safe-edge", edge > 0);
+  }
   function showSetupNote() {
     const missing = cfg("setup_needed", []);
     const note = $("setup-note");
@@ -2191,6 +2239,7 @@
     const iv = cfg("intervals_seconds", {});
     const every = (name, fallback) => Math.max(30, Math.min(Number(iv[name]) || fallback, fallback));
     applyPanels();
+    applyScreenFit();
     showSetupNote();
     applyClockStyle();
     startClock();

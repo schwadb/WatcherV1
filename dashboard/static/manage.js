@@ -59,6 +59,7 @@
 
   // ---------- photos -------------------------------------------------------------------------
   async function loadPhotos() {
+    loadAlbum().catch((err) => { $("album-status").textContent = err.message; });
     const d = await api("/api/photos/list");
     $("photo-count").textContent = d.photos.length ? `(${d.photos.length})` : "(none yet)";
     $("photo-grid").innerHTML = d.photos.map((p) => `
@@ -113,21 +114,28 @@
     if (shared.length) groups.push({ name: people.length ? "Everyone" : "", color: "", week: 0, rows: shared });
     $("chore-today").innerHTML = groups.map((g) => `
       ${g.name ? `<h3 class="chore-who" style="color:${esc(g.color || "inherit")}">${esc(g.name)} <small>${g.rows.filter((r) => r.done).length} of ${g.rows.length}${g.week ? ` · ${g.week} done this week` : ""}</small></h3>` : ""}
-      <ul class="todo">${g.rows.map((r) => `<li class="${r.done ? "done" : ""}" data-id="${esc(r.id)}"><input type="checkbox" ${r.done ? "checked" : ""}><span class="text">${esc(r.title)}</span><span></span></li>`).join("")}</ul>`).join("")
+      <ul class="todo">${g.rows.map((r) => `<li class="${r.done ? "done" : ""}" data-id="${esc(r.id)}"><input type="checkbox" ${r.done ? "checked" : ""}><span class="text">${esc(r.title)}</span><span class="pts">${r.points ? `★ ${r.points}` : ""}</span></li>`).join("")}</ul>`).join("")
       || `<p class="muted">${(d.chores || []).length ? "No chores today." : "No chores yet. Add the people at the bottom of this page, then their chores."}</p>`;
     $("chore-list").innerHTML = (d.chores || []).map((c) => {
       const who = people.find((p) => p.id === c.who);
-      return `<div class="item msg" data-id="${esc(c.id)}"><span><b>${esc(c.title)}</b><small><i class="dot" style="background:${esc(who ? who.color : "transparent")}"></i>${esc(who ? who.name : "Everyone")} · ${esc(c.days_words)}</small></span><span class="acts"><button type="button" class="ghost edit">Edit</button><button type="button" class="del" title="Delete">✕</button></span></div>`;
+      return `<div class="item msg" data-id="${esc(c.id)}"><span><b>${esc(c.title)}</b><small><i class="dot" style="background:${esc(who ? who.color : "transparent")}"></i>${esc(who ? who.name : "Everyone")} · ${esc(c.days_words)}${c.points && who ? ` · ★ ${c.points}` : ""}</small></span><span class="acts"><button type="button" class="ghost edit">Edit</button><button type="button" class="del" title="Delete">✕</button></span></div>`;
     }).join("") || '<p class="muted">Nothing on the chart yet.</p>';
     const picked = $("chore-who").value;
     $("chore-who").innerHTML = '<option value="">Everyone</option>' + people.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
     if ([...$("chore-who").options].some((o) => o.value === picked)) $("chore-who").value = picked;
     if (!choreState.peopleDirty) $("people-list").innerHTML = people.map(personRow).join("") || '<p class="muted">Nobody yet.</p>';
+    $("points-card").classList.toggle("hidden", !d.uses_points);
+    $("points-list").innerHTML = people.map((p) => `<div class="item msg"><span><b style="color:${esc(p.color)}">${esc(p.name)}</b><small>${p.points_week} this week</small></span><span class="acts"><b>★ ${p.points}</b></span></div>`).join("");
   }
+  $("points-reset").addEventListener("click", async () => {
+    if (!(await confirmAction("Start everyone's points total again from zero? This week's ticks stay ticked."))) return;
+    try { renderChores((await api("/api/chores/points/reset", { method: "POST" })).data); toast("Points start again from zero."); } catch (err) { toast(err.message, true); }
+  });
   async function loadChores() { renderChores((await api("/api/chores")).data); }
   function choreForm(c) {  // fill the form to change a chore, or clear it (c = null)
     choreState.editing = c ? c.id : null;
     $("chore-title").value = c ? c.title : "";
+    $("chore-points").value = c && c.points ? c.points : "";
     if (c) $("chore-who").value = c.who;
     $("chore-days").querySelectorAll("button").forEach((b) => b.classList.toggle("on", !c || !c.days.length || c.days.includes(Number(b.dataset.d))));
     $("chore-heading").textContent = c ? "Change this chore" : "Add a chore";
@@ -144,7 +152,7 @@
     e.preventDefault();
     const days = [...$("chore-days").querySelectorAll("button.on")].map((b) => Number(b.dataset.d));
     if (!days.length) { toast("Pick at least one day.", true); return; }
-    const body = { title: $("chore-title").value, who: $("chore-who").value, days };
+    const body = { title: $("chore-title").value, who: $("chore-who").value, days, points: Math.round(Number($("chore-points").value) || 0) };
     try {
       const r = choreState.editing ? await api(`/api/chores/${encodeURIComponent(choreState.editing)}`, { method: "PUT", json: body }) : await api("/api/chores", { method: "POST", json: body });
       toast(choreState.editing ? "Saved." : "Added.");
@@ -418,6 +426,7 @@
     setField(w, "radar.zoom", c.radar.zoom); setField(w, "radar.provider", c.radar.provider);
     $("calendar-list").replaceChildren(...c.calendars.map((x) => row("cal", x)));
     setField(forms.calendars, "calendar.days_ahead", c.calendar.days_ahead);
+    setField(forms.calendars, "calendar.family_view", c.calendar.family_view || "month"); setField(forms.calendars, "calendar.week_start", c.calendar.week_start || "sunday");
     $("stock-list").replaceChildren(...Object.entries(c.stocks.symbols).map(([sym, name]) => row("stock", { sym, name })));
     setField(forms.scores, "scores.high_schools", (c.scores.high_schools || []).join(", "));
     api("/api/scores/leagues").then((d) => { $("league-checks").innerHTML = d.all.map((l) => `<label class="check"><input type="checkbox" name="scores.${esc(l.key)}" ${(c.scores.leagues || []).includes(l.key) ? "checked" : ""}> ${esc(l.label)}</label>`).join(""); }).catch(() => {});
@@ -447,7 +456,12 @@
     setField(p, "photos.seconds_per_photo", c.photos.seconds_per_photo); setField(p, "photos.order", c.photos.order);
     setField(p, "photos.max_upload_mb", c.photos.max_upload_mb); setField(p, "todo.max_items", c.todo.max_items);
     const d = forms.display;
-    for (const k of ["screen_off", "screen_on", "dim_from", "dim_level", "night_mode", "night_from", "night_to", "reload_at", "control", "start_at_login", "locked_kiosk", "stop_idle_lock"]) setField(d, "display." + k, c.display[k]);
+    for (const k of ["screen_off", "screen_on", "dim_from", "dim_level", "night_mode", "night_from", "night_to", "reload_at", "control", "start_at_login", "locked_kiosk", "stop_idle_lock", "text_size"]) setField(d, "display." + k, c.display[k]);
+    setField(d, "display.safe_edge", String(Number(c.display.safe_edge) || 0));
+    if (d.querySelector('[name="display.safe_edge"]').value === "") {  // a hand-typed amount that is not on the list: show it rather than lose it
+      const sel = d.querySelector('[name="display.safe_edge"]'), opt = document.createElement("option");
+      opt.value = String(Number(c.display.safe_edge)); opt.textContent = `${Number(c.display.safe_edge)}%`; sel.appendChild(opt); sel.value = opt.value;
+    }
   }
 
   function collect(section, form) {
@@ -458,7 +472,7 @@
       case "weather": return { config: { weather: { hourly_hours: Number(g("weather.hourly_hours")), forecast_days: Number(g("weather.forecast_days")), air_quality: g("weather.air_quality"), alerts: g("weather.alerts"), takeover: g("weather.takeover"), takeover_minutes: Number(g("weather.takeover_minutes")), takeover_sound: g("weather.takeover_sound") }, radar: { zoom: Number(g("radar.zoom")), provider: g("radar.provider") } } };
       case "chronalert": return { config: { chronalert: { mode: g("chronalert.mode"), open_mode: g("chronalert.open_mode"), url: g("chronalert.url"), show_seconds: Number(g("chronalert.show_seconds")), photo_seconds: Number(g("chronalert.photo_seconds")), app_path: g("chronalert.app_path") } } };
       case "globe": return { config: { globe: { enabled: g("globe.enabled"), port: Number(g("globe.port")) } } };
-      case "calendars": return { config: { calendars: [...$("calendar-list").children].map((r) => ({ name: r.querySelector(".name").value, url: r.querySelector(".url").value, color: r.querySelector(".color").value })), calendar: { days_ahead: Number(g("calendar.days_ahead")) } } };
+      case "calendars": return { config: { calendars: [...$("calendar-list").children].map((r) => ({ name: r.querySelector(".name").value, url: r.querySelector(".url").value, color: r.querySelector(".color").value })), calendar: { days_ahead: Number(g("calendar.days_ahead")), family_view: g("calendar.family_view"), week_start: g("calendar.week_start") } } };
       case "stocks": return { config: { stocks: { symbols: Object.fromEntries([...$("stock-list").children].map((r) => [r.querySelector(".sym").value.trim().toUpperCase(), r.querySelector(".name").value.trim()]).filter(([s]) => s)) } } };
       case "sports": return { config: { sports: { teams: [...$("team-list").children].map((r) => JSON.parse(r.dataset.json)) } } };
       case "scores": return { config: { scores: { leagues: [...form.querySelectorAll('input[type=checkbox]:checked')].map((i) => i.name.replace(/^scores\./, "")), high_schools: g("scores.high_schools").split(",").map((x) => x.trim()).filter(Boolean) } } };
@@ -467,7 +481,7 @@
       case "markets": return { config: { markets: { symbols: [...$("mk-list").children].map((r) => ({ symbol: JSON.parse(r.dataset.json).symbol, name: r.querySelector(".name").value.trim() })), times: [...document.querySelectorAll(".mk-time")].map((el) => el.value).filter(Boolean), seconds: Number(g("markets.seconds")), headlines: g("markets.headlines") } } };
       case "pages": return { config: { pages: { cycle: g("pages.cycle"), seconds: Number(g("pages.seconds")), list: ["home", ...[...$("pages-list").querySelectorAll("input:checked")].map((i) => i.value)] } } };
       case "photos": return { config: { photos: { seconds_per_photo: Number(g("photos.seconds_per_photo")), order: g("photos.order"), max_upload_mb: Number(g("photos.max_upload_mb")), fit: g("photos.fit"), art: g("photos.art"), art_every: Number(g("photos.art_every")), artists: g("photos.artists"), art_sources: ["aic", "met", "cma"].filter((k) => g("photos.art_sources." + k)), captions: g("photos.captions"), memories: g("photos.memories") }, todo: { max_items: Number(g("todo.max_items")) } } };
-      case "display": return { config: { display: { screen_off: g("display.screen_off"), screen_on: g("display.screen_on"), dim_from: g("display.dim_from"), dim_level: g("display.dim_level"), night_mode: g("display.night_mode"), night_from: g("display.night_from"), night_to: g("display.night_to"), reload_at: g("display.reload_at"), control: g("display.control"), start_at_login: g("display.start_at_login"), locked_kiosk: g("display.locked_kiosk"), stop_idle_lock: g("display.stop_idle_lock") } } };
+      case "display": return { config: { display: { screen_off: g("display.screen_off"), screen_on: g("display.screen_on"), dim_from: g("display.dim_from"), dim_level: g("display.dim_level"), night_mode: g("display.night_mode"), night_from: g("display.night_from"), night_to: g("display.night_to"), reload_at: g("display.reload_at"), control: g("display.control"), start_at_login: g("display.start_at_login"), locked_kiosk: g("display.locked_kiosk"), stop_idle_lock: g("display.stop_idle_lock"), text_size: g("display.text_size"), safe_edge: Number(g("display.safe_edge")) || 0 } } };
       case "secrets": return { secrets: Object.fromEntries(["FINNHUB_API_KEY", "OUTLOOK_ICS_URL", "SPOTIFY_CLIENT_ID", "TRACK17_API_KEY", "CLOUDFLARE_TUNNEL_TOKEN", "DASHBOARD_PIN"].map((k) => [k, g(k)])) };
     }
     return {};
@@ -1019,6 +1033,37 @@
     loadBackup().catch((err) => { $("backup-status").textContent = err.message; });
     loadHealth().catch((err) => { $("health-status").textContent = err.message; });
   }
+
+  // ---------- photos from an iCloud shared album ---------------------------------------------------
+  function renderAlbum(d, keepInput) {
+    if (!keepInput) $("album-link").value = d.link || "";
+    let line = "";
+    if (!d.set) line = "No album is being followed.";
+    else if (d.mock) line = "Saved. (Sample-data mode does not fetch albums.)";
+    else if (d.error) line = `The album could not be read: ${d.error}`;
+    else if (d.count == null) line = "Saved. Fetching the album for the first time…";
+    else line = `${d.name ? "“" + d.name + "”: " : ""}${d.have} of ${d.count} photo${d.count === 1 ? "" : "s"} on the dashboard${d.waiting ? ` (${d.waiting} more arriving)` : ""}${d.synced_at ? `. Last checked ${fmtWhen(new Date(d.synced_at * 1000).toISOString())}.` : "."}`;
+    $("album-status").textContent = line;
+    $("album-status").classList.toggle("bad", !!(d.set && d.error));
+    $("album-sync").classList.toggle("hidden", !d.set || !!d.mock);
+    $("album-remove").classList.toggle("hidden", !d.set);
+  }
+  async function loadAlbum() { renderAlbum(await api("/api/album"), document.activeElement === $("album-link")); }
+  async function saveAlbum(link) {
+    const d = await api("/api/album", { method: "PUT", json: { link } });
+    renderAlbum(d); toast(d.message);
+    if (d.set && !d.mock) setTimeout(() => loadAlbum().catch(() => {}), 8000);
+  }
+  $("album-form").addEventListener("submit", async (e) => { e.preventDefault(); try { await saveAlbum($("album-link").value.trim()); } catch (err) { toast(err.message, true); } });
+  $("album-remove").addEventListener("click", async () => {
+    if (!(await confirmAction("Stop following the album? Its photos are taken off the dashboard. Photos you uploaded yourself stay."))) return;
+    try { await saveAlbum(""); loadPhotos().catch(() => {}); } catch (err) { toast(err.message, true); }
+  });
+  $("album-sync").addEventListener("click", async () => {
+    const btn = $("album-sync"); btn.disabled = true;
+    try { const d = await api("/api/album/sync", { method: "POST" }); renderAlbum(d); toast(d.message); } catch (err) { toast(err.message, true); loadAlbum().catch(() => {}); }
+    btn.disabled = false;
+  });
 
   // ---------- backups ----------------------------------------------------------------------------
   function fmtSize(bytes) { return bytes > 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`; }

@@ -126,7 +126,7 @@ def upcoming(events: list[dict[str, Any]], today: date) -> list[dict[str, Any]]:
     return sorted(out, key=lambda e: (e["next"], e.get("time") or "", e["title"].lower()))
 
 
-def for_calendar(events: list[dict[str, Any]], tz: ZoneInfo, now: datetime, window_start: datetime, window_end: datetime, color: str) -> list[dict[str, Any]]:
+def for_calendar(events: list[dict[str, Any]], tz: ZoneInfo, now: datetime, window_start: datetime, window_end: datetime, color: str, keep_past: bool = False) -> list[dict[str, Any]]:
     """Stored events -> the same shape the calendar source builds from an ICS file, for the days on screen."""
     out = []
     last_day = (window_end - timedelta(days=1)).date()
@@ -141,7 +141,7 @@ def for_calendar(events: list[dict[str, Any]], tz: ZoneInfo, now: datetime, wind
             else:
                 start = datetime.combine(day, dtime.fromisoformat(event["time"]), tzinfo=tz)
                 end = datetime.combine(day, dtime.fromisoformat(event["end_time"]), tzinfo=tz) if event.get("end_time") else start + timedelta(minutes=DEFAULT_MINUTES)
-                if end < now:
+                if end < now and not keep_past:
                     continue  # already over today
             out.append({
                 "title": str(event["title"]), "location": "", "start": start.isoformat(), "end": end.isoformat(), "all_day": all_day,

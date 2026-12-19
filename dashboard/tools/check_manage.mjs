@@ -636,8 +636,11 @@ check("photos page: the photo spans the whole width", /page-photos/.test(phPage.
 await flip();
 const famPage = await tv.evaluate(() => ({ cls: document.body.className, cal: getComputedStyle(document.querySelector(".calendar")).display, todo: getComputedStyle(document.querySelector(".todo")).display, photo: document.querySelector(".photo").getBoundingClientRect().height, img: getComputedStyle(document.getElementById("photo-a")).display, banner: document.getElementById("alert-banner").getBoundingClientRect().height }));
 check("family page: calendar and to-do shown, the photo collapsed to the storm banner only", /page-family/.test(famPage.cls) && famPage.cal !== "none" && famPage.todo !== "none" && famPage.photo === 0 && famPage.img === "none" && famPage.banner > 30, JSON.stringify(famPage));
-const famChores = await tv.evaluate(() => { const box = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.height)]; }; return { has: document.body.classList.contains("has-chores"), cal: box(".calendar"), chores: box(".chores"), todo: box(".todo"), names: [...document.querySelectorAll("#chores-list .name")].map((n) => n.textContent), tally: [...document.querySelectorAll("#chores-list .tally")].map((n) => n.textContent), head: document.querySelector(".chores header").getBoundingClientRect().top - document.getElementById("alert-banner").getBoundingClientRect().bottom, first: [...document.querySelectorAll("#chores-list .chore-person:first-child li")].map((li) => li.textContent.trim() + (li.classList.contains("done") ? " ✓" : "")), count: document.getElementById("chores-count").textContent, vw: window.innerWidth }; });
-check("family page: the chore chart sits between the calendar and the to-do list, one block per person, what is left first", famChores.has && famChores.cal[1] <= famChores.chores[0] && famChores.chores[1] <= famChores.todo[0] && famChores.todo[1] <= famChores.vw && famChores.chores[1] - famChores.chores[0] > 500 && famChores.chores[2] > 600 && famChores.head >= 0 && famChores.names.join("|") === "Check Anna|Everyone" && famChores.tally.join("|") === "1 of 2|All done ✓" && famChores.first.join("|") === "Check make the bed|Check feed the dog ✓" && famChores.count === "2 of 3 done", JSON.stringify(famChores));
+const famChores = await tv.evaluate(() => { const box = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.height), Math.round(r.top), Math.round(r.bottom)]; }; return { month: document.body.classList.contains("cal-month"), cells: document.querySelectorAll("#cal-month .mday").length, todayCells: document.querySelectorAll("#cal-month .mday.today").length, heads: [...document.querySelectorAll("#cal-month .mhead")].map((h) => h.textContent).join(" "), firstCell: (document.querySelector("#cal-month .mnum") || {}).textContent || "", monthEvents: document.querySelectorAll("#cal-month .mev").length, clipped: [...document.querySelectorAll("#cal-month .mday")].filter((c) => c.scrollHeight > c.clientHeight + 1).length, agenda: getComputedStyle(document.getElementById("agenda")).display, has: document.body.classList.contains("has-chores"), cal: box(".calendar"), chores: box(".chores"), todo: box(".todo"), names: [...document.querySelectorAll("#chores-list .name")].map((n) => n.textContent), tally: [...document.querySelectorAll("#chores-list .tally")].map((n) => n.textContent), head: document.querySelector(".chores header").getBoundingClientRect().top - document.getElementById("alert-banner").getBoundingClientRect().bottom, first: [...document.querySelectorAll("#chores-list .chore-person:first-child li")].map((li) => li.textContent.trim() + (li.classList.contains("done") ? " ✓" : "")), count: document.getElementById("chores-count").textContent, vw: window.innerWidth }; });
+check("family page: the month grid shows five weeks from this week's Sunday, today marked, nothing cut off, in place of the day list",
+  famChores.month && famChores.cells === 35 && famChores.todayCells === 1 && famChores.heads === "Sun Mon Tue Wed Thu Fri Sat" && /^[A-Z][a-z]{2} \d{1,2}$/.test(famChores.firstCell) && famChores.monthEvents > 10 && famChores.clipped === 0 && famChores.agenda === "none"
+  && famChores.cal[1] - famChores.cal[0] > famChores.vw * 0.6, JSON.stringify(famChores));
+check("family page: beside the month grid the chore chart sits above the to-do list, one block per person, what is left first", famChores.has && famChores.cal[1] <= famChores.chores[0] && famChores.chores[0] === famChores.todo[0] && famChores.chores[4] <= famChores.todo[3] && famChores.todo[1] <= famChores.vw && famChores.chores[1] - famChores.chores[0] > 500 && famChores.chores[2] > 300 && famChores.todo[2] > 300 && famChores.head >= 0 && famChores.names.join("|") === "Check Anna|Everyone" && famChores.tally.join("|") === "1 of 2|All done ✓" && famChores.first.join("|") === "Check make the bed|Check feed the dog ✓" && famChores.count === "2 of 3 done", JSON.stringify(famChores));
 await flip();
 await tv.waitForFunction(() => document.querySelectorAll("#page-scores-grid .game").length > 0, null, { timeout: 8000 }).catch(() => {});
 const spPage = await tv.evaluate(() => ({ cls: document.body.className, games: document.querySelectorAll("#page-scores-grid .game").length, meta: document.getElementById("page-scores-meta").textContent, chips: document.querySelectorAll("#page-scores-leagues button").length }));
@@ -866,6 +869,78 @@ const bkAgain = await api("/api/backup/now", { method: "POST" });
 const hClear = await api("/api/health/check", { method: "POST" });
 await api("/api/health/settings", { method: "PUT", json: { ntfy_topic: "" } });
 check("health: once a backup works again the warning goes away", bkAgain.status === 200 && hClear.data.ok === true, JSON.stringify(hClear.data));
+// ---- shared album (iPhone) ---------------------------------------------------------------------
+if (PIN) {
+  const g = await fetch(base + "/api/album");
+  const w = await fetch(base + "/api/album", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ link: "" }) });
+  check("shared album: reading or changing the link needs the PIN", g.status === 401 && w.status === 401, `${g.status} ${w.status}`);
+}
+const alb0 = await api("/api/album");
+check("shared album: none is followed to begin with", alb0.status === 200 && alb0.data.set === false && alb0.data.link === "", JSON.stringify(alb0.data));
+const albBad = await api("/api/album", { method: "PUT", json: { link: "https://photos.app.goo.gl/abc123" } });
+check("shared album: a link that is not an iCloud shared album is refused with a reason", albBad.status === 422 && /iCloud/.test((albBad.data.errors || []).join(" ")), JSON.stringify(albBad.data));
+const albLink = "https://www.icloud.com/sharedalbum/#B0aGWZuqDGlXYz2";
+const albSet = await api("/api/album", { method: "PUT", json: { link: albLink } });
+const albCfg = JSON.stringify((await api("/api/config")).data);
+check("shared album: a link is saved, and it is not handed to the TV page", albSet.status === 200 && albSet.data.set === true && albSet.data.link === albLink && !albCfg.includes("B0aGWZuqDGlXYz2"), JSON.stringify(albSet.data).slice(0, 300));
+await page.goto(base + "/manage#photos", { waitUntil: "load" });
+await page.waitForFunction(() => /Saved/.test(document.getElementById("album-status").textContent), null, { timeout: 8000 }).catch(() => {});
+const albUi = await page.evaluate(() => ({ link: document.getElementById("album-link").value, status: document.getElementById("album-status").textContent,
+  remove: !document.getElementById("album-remove").classList.contains("hidden"), wide: document.documentElement.scrollWidth > innerWidth + 1 }));
+check("Photos tab: the Shared album card shows the saved link, says what is happening, and fits a phone", albUi.link === albLink && /Saved/.test(albUi.status) && albUi.remove && !albUi.wide, JSON.stringify(albUi));
+const albOff = await api("/api/album", { method: "PUT", json: { link: "" } });
+check("shared album: Stop following clears it", albOff.status === 200 && albOff.data.set === false && (await api("/api/album")).data.link === "", JSON.stringify(albOff.data).slice(0, 200));
+// ---- chore points (optional) ---------------------------------------------------------------------
+const chP0 = (await api("/api/chores")).data.data;
+const ptsWho = chP0.people[0];
+check("chore points: nothing about points is shown until a chore is worth some", chP0.uses_points === false && !!ptsWho, JSON.stringify(chP0.people));
+const ptsBad = await api("/api/chores", { method: "POST", json: { title: "Check too many points", who: ptsWho.id, days: [], points: 500 } });
+const ptsAdd = await api("/api/chores", { method: "POST", json: { title: "Check points chore", who: ptsWho.id, days: [], points: 5 } });
+const ptsId = ((ptsAdd.data.data.chores || []).find((c) => c.title === "Check points chore") || {}).id;
+const ptsTick = await api(`/api/chores/${ptsId}/done`, { method: "POST", json: { done: true } });
+const ptsAfter = ptsTick.data.data.people.find((p) => p.id === ptsWho.id);
+check("chore points: a chore can be worth points, and ticking it adds them to the week and the running total", ptsBad.status === 422 && ptsAdd.status === 200 && ptsTick.data.data.uses_points === true && ptsAfter.points_week === 5 && ptsAfter.points === 5, JSON.stringify([ptsBad.status, ptsAfter]));
+await page.goto(base + "/manage#chores", { waitUntil: "load" });
+await page.waitForSelector("#points-card:not(.hidden)", { timeout: 8000 }).catch(() => {});
+const ptsUi = await page.evaluate(() => ({ card: !document.getElementById("points-card").classList.contains("hidden"), list: document.getElementById("points-list").innerText, row: [...document.querySelectorAll("#chore-today li")].map((li) => li.innerText.replace(/\s+/g, " ").trim()).find((t) => /points chore/.test(t)) || "", wide: document.documentElement.scrollWidth > innerWidth + 1 }));
+check("Chores tab: the Points card lists each person's points and the chore shows its stars", ptsUi.card && /★ 5/.test(ptsUi.list) && /5 this week/.test(ptsUi.list) && /★ 5/.test(ptsUi.row) && !ptsUi.wide, JSON.stringify(ptsUi));
+if (PIN) {
+  const r = await fetch(base + "/api/chores/points/reset", { method: "POST" });
+  check("chore points: starting again from zero needs the PIN", r.status === 401, String(r.status));
+}
+const ptsUntick = await api(`/api/chores/${ptsId}/done`, { method: "POST", json: { done: false } });
+const ptsRetick = await api(`/api/chores/${ptsId}/done`, { method: "POST", json: { done: true } });
+const ptsReset = await api("/api/chores/points/reset", { method: "POST" });
+const ptsZero = ptsReset.data.data.people.find((p) => p.id === ptsWho.id);
+check("chore points: unticking takes them back, and Start again clears the running total but not this week's ticks",
+  ptsUntick.data.data.people.find((p) => p.id === ptsWho.id).points === 0 && ptsRetick.data.data.people.find((p) => p.id === ptsWho.id).points === 5 && ptsReset.status === 200 && ptsZero.points === 0 && ptsZero.points_week === 5, JSON.stringify(ptsZero));
+await api(`/api/chores/${ptsId}`, { method: "DELETE" });
+
+// ---- Family page as a list, larger type, and the screen margin -----------------------------------
+const fitSet = await api("/api/settings", { method: "PUT", json: { config: { calendar: { days_ahead: 7, family_view: "list", week_start: "monday" }, display: { text_size: "large", safe_edge: 5 } } } });
+const fitCfg = (await api("/api/config")).data;
+check("settings: the Family-page view, first day of the week, text size and screen margin are saved and told to the TV", fitSet.status === 200 && fitCfg.calendar.family_view === "list" && fitCfg.display.text_size === "large" && fitCfg.display.safe_edge === 5, JSON.stringify([fitSet.data, fitCfg.calendar, fitCfg.display && fitCfg.display.text_size]));
+const fitBad = await api("/api/settings", { method: "PUT", json: { config: { display: { text_size: "giant", safe_edge: 40 } } } });
+check("settings: a made-up text size or a margin that is too big is refused", fitBad.status === 422 && fitBad.data.errors.length === 2, JSON.stringify(fitBad.data));
+const tvFit = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+await tvFit.goto(base + "/", { waitUntil: "load" });
+await tvFit.waitForFunction(() => document.getElementById("agenda").dataset.hasData === "1", null, { timeout: 15000 }).catch(() => {});
+await tvFit.keyboard.press("Escape");
+const fitHome = await tvFit.evaluate(() => { const b = document.body.getBoundingClientRect(), board = document.querySelector(".board").getBoundingClientRect(); return { rem: parseFloat(getComputedStyle(document.documentElement).fontSize), body: [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)], board: [Math.round(board.left), Math.round(board.right), Math.round(board.bottom)], scroll: [document.documentElement.scrollWidth, document.documentElement.scrollHeight], safe: document.body.classList.contains("safe-edge") }; });
+check("TV: a 5% margin leaves the edges empty all round, and Large type is 8% bigger than the margin alone would give",
+  fitHome.safe && fitHome.body.join(",") === "96,54,1728,972" && fitHome.board[0] === 96 && fitHome.board[1] === 1824 && fitHome.board[2] === 1026 && Math.abs(fitHome.rem - 16 * 0.9 * 1.08) < 0.05 && fitHome.scroll[0] <= 1920 && fitHome.scroll[1] <= 1080, JSON.stringify(fitHome));
+await tvFit.keyboard.press("g"); await tvFit.waitForTimeout(600);
+const fitOverlay = await tvFit.evaluate(() => { const r = document.getElementById("scores-full").getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom), document.getElementById("scores-full").classList.contains("hidden")]; });
+check("TV: a full-screen layer (the scoreboard) stays inside the margin too", fitOverlay.join(",") === "96,54,1824,1026,false", JSON.stringify(fitOverlay));
+await tvFit.keyboard.press("Escape"); await tvFit.waitForTimeout(400);
+for (let i = 0; i < 8; i++) { if (await tvFit.evaluate(() => document.body.classList.contains("page-family"))) break; await tvFit.keyboard.press("ArrowRight"); await tvFit.waitForTimeout(900); }
+const fitFam = await tvFit.evaluate(() => { const box = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; }; return { fam: document.body.classList.contains("page-family"), month: document.body.classList.contains("cal-month"), agenda: getComputedStyle(document.getElementById("agenda")).display, grid: getComputedStyle(document.getElementById("cal-month")).display, days: document.querySelectorAll("#agenda .day").length, cal: box(".calendar"), chores: box(".chores"), todo: box(".todo") }; });
+check("family page: set to the day-by-day list, the three panels sit side by side as before", fitFam.fam && !fitFam.month && fitFam.agenda !== "none" && fitFam.grid === "none" && fitFam.days === 8 && fitFam.cal[1] <= fitFam.chores[0] && fitFam.chores[1] <= fitFam.todo[0], JSON.stringify(fitFam));
+const monCal = (await api("/api/calendar")).data.data.month;
+check("calendar: with weeks starting on Monday the month grid starts on a Monday", monCal.week_start === "monday" && new Date(monCal.start + "T12:00:00Z").getUTCDay() === 1 && monCal.days.length === 35, JSON.stringify({ start: monCal.start, n: monCal.days.length }));
+await tvFit.close();
+await api("/api/settings", { method: "PUT", json: { config: { calendar: { days_ahead: 7, family_view: "month", week_start: "sunday" }, display: { text_size: "normal", safe_edge: 0 } } } });
+
 const tvBeat = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const beatSeen = tvBeat.waitForRequest((r) => r.url().endsWith("/api/tv/heartbeat") && r.method() === "POST", { timeout: 15000 }).then(() => true).catch(() => false);
 await tvBeat.goto(base + "/", { waitUntil: "load" });

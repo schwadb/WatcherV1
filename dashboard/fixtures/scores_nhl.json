@@ -1,0 +1,883 @@
+{
+ "_about": "A real answer from api-web.nhle.com/v1/score/now (19 Dec 2026), trimmed to the fields the dashboard reads.",
+ "currentDate": "2026-12-19",
+ "games": [
+  {
+   "id": 2026020567,
+   "season": 20262027,
+   "gameType": 2,
+   "gameDate": "2026-12-19",
+   "venue": {
+    "default": "Prudential Center"
+   },
+   "startTimeUTC": "2026-12-19T17:00:00Z",
+   "tvBroadcasts": [
+    {
+     "id": 31,
+     "market": "A",
+     "countryCode": "US",
+     "network": "NESN",
+     "sequenceNumber": 418
+    },
+    {
+     "id": 409,
+     "market": "H",
+     "countryCode": "US",
+     "network": "MSGSN",
+     "sequenceNumber": 424
+    }
+   ],
+   "gameState": "OFF",
+   "gameScheduleState": "OK",
+   "awayTeam": {
+    "id": 6,
+    "name": {
+     "default": "Bruins"
+    },
+    "abbrev": "BOS",
+    "score": 2,
+    "sog": 29,
+    "logo": "https://assets.nhle.com/logos/nhl/svg/BOS_light.svg"
+   },
+   "homeTeam": {
+    "id": 1,
+    "name": {
+     "default": "Devils"
+    },
+    "abbrev": "NJD",
+    "score": 5,
+    "sog": 39,
+    "logo": "https://assets.nhle.com/logos/nhl/svg/NJD_light.svg"
+   },
+   "clock": {
+    "timeRemaining": "00:00",
+    "secondsRemaining": 0,
+    "running": false,
+    "inIntermission": false
+   },
+   "period": 3,
+   "periodDescriptor": {
+    "number": 3,
+    "periodType": "REG",
+    "maxRegulationPeriods": 3
+   },
+   "gameOutcome": {
+    "lastPeriodType": "REG"
+   }
+  },
+  {
+   "id": 2026020568,
+   "season": 20262027,
+   "gameType": 2,
+   "gameDate": "2026-12-19",
+   "venue": {
+    "default": "Amerant Bank Arena"
+   },
+   "startTimeUTC": "2026-12-19T18:00:00Z",
+   "tvBroadcasts": [
+    {
+     "id": 324,
+     "market": "N",
+     "countryCode": "US",
+     "network": "NHLN",
+     "sequenceNumber": 35,
+     "logoUrls": {
+      "light": "https://assets.nhle.com/logos/broadcast/324-light.svg",
+      "dark": "https://assets.nhle.com/logos/broadcast/324-dark.svg"
+     }
+    },
+    {
+     "id": 282,
+     "market": "N",
+     "countryCode": "CA",
+     "network": "SN",
+     "sequenceNumber": 107,
+     "parentId": 282,
+     "logoUrls": {
+      "light": "https://assets.nhle.com/logos/broadcast/282-light.svg",
+      "dark": "https://assets.nhle.com/logos/broadcast/282-dark.svg"
+     }
+    },
+    {
+     "id": 521,
+     "market": "H",
+     "countryCode": "US",
+     "network": "SCRIPPS",
+     "sequenceNumber": 657
+    }
+   ],
+   "gameState": "OFF",
+   "gameScheduleState": "OK",
+   "awayTeam": {
+    "id": 20,
+    "name": {
+     "default": "Flames"
+    },
+    "abbrev": "CGY",
+    "score": 1,
+    "sog": 31,
+    "logo": "https://assets.nhle.com/logos/nhl/svg/CGY_light.svg"
+   },
+   "homeTeam": {
+    "id": 13,
+    "name": {
+     "default": "Panthers"
+    },
+    "abbrev": "FLA",
+    "score": 4,
+    "sog": 29,
+    "logo": "https://assets.nhle.com/logos/nhl/svg/FLA_light.svg"
+   },
+   "clock": {
+    "timeRemaining": "00:00",
+    "secondsRemaining": 0,
+    "running": false,
+    "inIntermission": false
+   },
+   "period": 3,
+   "periodDescriptor": {
+    "number": 3,
+    "periodType": "REG",
+    "maxRegulationPeriods": 3
+   },
+   "gameOutcome": {
+    "lastPeriodType": "REG"
+   }
+  },
+  {
+   "id": 2026020569,
+   "season": 20262027,
+   "gameType": 2,
+   "gameDate": "2026-12-19",
+   "venue": {
+    "default": "Rogers Place"
+   },
+   "startTimeUTC": "2026-12-19T20:30:00Z",
+   "tvBroadcasts": [
+    {
+     "id": 282,
+     "market": "N",
+     "countryCode": "CA",
+     "network": "SN",
+     "sequenceNumber": 107,
+     "parentId": 282,
+     "logoUrls": {
+      "light": "https://assets.nhle.com/logos/broadcast/282-light.svg",
+      "dark": "https://assets.nhle.com/logos/broadcast/282-dark.svg"
+     }
+    },
+    {
+     "id": 284,
+     "market": "N",
+     "countryCode": "CA",
+     "network": "SN1",
+     "sequenceNumber": 113,
+     "logoUrls": {
+      "light": "https://assets.nhle.com/logos/broadcast/284-light.svg",
+      "dark": "https://assets.nhle.com/logos/broadcast/284-dark.svg"
+     }
+    },
+    {
+     "id": 281,
+     "market": "N",
+     "countryCode": "CA",
+     "network": "TVAS",
+     "sequenceNumber": 120,
+     "logoUrls": {
+      "light": "https://assets.nhle.com/logos/broadcast/281-light.svg",
+      "dark": "https://assets.nhle.com/logos/broadcast/281-dark.svg"
+     }
+    },
+    {
+     "id": 783,
+     "market": "A",
+     "countryCode": "US",
+     "network": "Mammoth+",
+     "sequenceNumber": 210
+    },
+    {
+     "id": 558,
+     "market": "A",
+     "countryCode": "US",
+     "network": "Utah16",
+     "sequenceNumber": 394
+    }
+   ],
+   "gameState": "LIVE",
+   "gameScheduleState": "OK",
+   "awayTeam": {
+    "id": 68,
+    "name": {
+     "default": "Mammoth"
+    },
+    "abbrev": "UTA",
+    "score": 0,
+    "sog": 5,
+    "logo": "https://assets.nhle.com/logos/nhl/svg/UTA_light.svg"
+   },
+   "homeTeam": {
+    "id": 22,
+    "name": {
+     "default": "Oilers"
+    },
+    "abbrev": "EDM",
+    "score": 1,
+    "sog": 9,
+    "logo": "https://assets.nhle.com/logos/nhl/svg/EDM_light.svg"
+   },
+   "clock": {
+    "timeRemaining": "15:29",
+    "secondsRemaining": 929,
+    "running": false,
+    "inIntermission": true
+   },
+   "period": 1,
+   "periodDescriptor": {
+    "number": 1,
+    "periodType": "REG",
+    "maxRegulationPeriods": 3
+   }
+  },
+  {
+   "id": 2026020570,
+   "season": 20262027,
+   "gameType": 2,
+   "gameDate": "2026-12-19",
+   "venue": {
+    "default": "Scotiabank Arena"
+   },
+   "startTimeUTC": "2026-12-20T00:00:00Z",
+   "tvBroadcasts": [
+    {
+     "id": 282,
+     "market": "N",
+     "countryCode": "CA",
+     "network": "SN",
+     "sequenceNumber": 21,
+     "languageCode": "en",
+     "parentId": 282,
+     "logoUrls": {
+      "light": "https://assets.nhle.com/logos/broadcast/282-light.svg",
+      "dark": "https://assets.nhle.com/logos/broadcast/282-dark.svg"
+     }
+    },
+    {
+     "id": 581,
+     "market": "A",
+     "countryCode": "US",
+     "network": "The Spot",
+     "sequenceNumber": 223
+    }
+   ],
+   "gameState": "FUT",
+   "gameScheduleState": "OK",
+   "awayTeam": {
+    "id": 14,
+    "name": {
+     "default": "Lightning"
+    },
+    "abbrev": "TBL",
+    "record": "19-11-4",
+    "logo": "https://assets.nhle.com/logos/nhl/svg/TBL_light.svg",
+    "odds": [
+     {
+      "providerId": 3,
+      "value": "1.73"
+     },
+     {
+      "providerId": 6,
+      "value": "1.76"
+     },
+     {
+      "providerId": 9,
+      "value": "-135"
+     },
+     {
+      "providerId": 7,
+      "value": "-134"
+     },
+     {
+      "providerId": 8,
+      "value": "-136"
+     },
+     {
+      "providerId": 10,
+      "value": "2.20"
+     }
+    ]
+   },
+   "homeTeam": {
+    "id": 10,
+    "name": {
+     "default": "Maple Leafs"
+    },
+    "abbrev": "TOR",
+    "record": "12-18-6",
+    "logo": "https://assets.nhle.com/logos/nhl/svg/TOR_light.svg",
+    "odds": [
+     {
+      "providerId": 3,
+      "value": "2.14"
+     },
+     {
+      "providerId": 6,
+      "value": "2.07"
+     },
+     {
+      "providerId": 9,
+      "value": "+114"
+     },
+     {
+      "providerId": 7,
+      "value": "+112"
+     },
+     {
+      "providerId": 8,
+      "value": "+112"
+     },
+     {
+      "providerId": 10,
+      "value": "2.85"
+     }
+    ]
+   }
+  },
+  {
+   "id": 2026020571,
+   "season": 20262027,
+   "gameType": 2,
+   "gameDate": "2026-12-19",
+   "venue": {
+    "default": "Capital One Arena"
+   },
+   "startTimeUTC": "2026-12-20T00:00:00Z",
+   "tvBroadcasts": [
+    {
+     "id": 650,
+     "market": "A",
+     "countryCode": "US",
+     "network": "BN+",
+     "sequenceNumber": 203
+    },
+    {
+     "id": 517,
+     "market": "H",
+     "countryCode": "US",
+     "network": "MNMT",
+     "sequenceNumber": 409
+    },
+    {
+     "id": 649,
+     "market": "A",
+     "countryCode": "US",
+     "network": "STLNHL",
+     "sequenceNumber": 437
+    }
+   ],
+   "gameState": "FUT",
+   "gameScheduleState": "OK",
+   "awayTeam": {
+    "id": 19,
+    "name": {
+     "default": "Blues"
+    },
+    "abbrev": "STL",
+    "record": "18-14-4",
+    "logo": "https://assets.nhle.com/logos/nhl/svg/STL_light.svg",
+    "odds": [
+     {
+      "providerId": 3,
+      "value": "2.49"
+     },
+     {
+      "providerId": 6,
+      "value": "1.54"
+     },
+     {
+      "providerId": 9,
+      "value": "+150"
+     },
+     {
+      "providerId": 7,
+      "value": "+146"
+     },
+     {
+      "providerId": 8,
+      "value": "+149"
+     },
+     {
+      "providerId": 10,
+      "value": "3.30"
+     }
+    ]
+   },
+   "homeTeam": {
+    "id": 15,
+    "name": {
+     "default": "Capitals"
+    },
+    "abbrev": "WSH",
+    "record": "18-14-0",
+    "logo": "https://assets.nhle.com/logos/nhl/svg/WSH_secondary_light.svg",
+    "odds": [
+     {
+      "providerId": 3,
+      "value": "1.55"
+     },
+     {
+      "providerId": 6,
+      "value": "2.47"
+     },
+     {
+      "providerId": 9,
+      "value": "-180"
+     },
+     {
+      "providerId": 7,
+      "value": "-178"
+     },
+     {
+      "providerId": 8,
+      "value": "-183"
+     },
+     {
+      "providerId": 10,
+      "value": "1.95"
+     }
+    ]
+   }
+  },
+  {
+   "id": 2026020572,
+   "season": 20262027,
+   "gameType": 2,
+   "gameDate": "2026-12-19",
+   "venue": {
+    "default": "Nationwide Arena"
+   },
+   "startTimeUTC": "2026-12-20T00:00:00Z",
+   "tvBroadcasts": [
+    {
+     "id": 651,
+     "market": "A",
+     "countryCode": "US",
+     "network": "ABTV ",
+     "sequenceNumber": 202
+    },
+    {
+     "id": 755,
+     "market": "H",
+     "countryCode": "US",
+     "network": "CBJHN",
+     "sequenceNumber": 229
+    },
+    {
+     "id": 647,
+     "market": "H",
+     "countryCode": "US",
+     "network": "CBJNHL",
+     "sequenceNumber": 435
+    }
+   ],
+   "gameState": "FUT",
+   "gameScheduleState": "OK",
+   "awayTeam": {
+    "id": 26,
+    "name": {
+     "default": "Kings"
+    },
+    "abbrev": "LAK",
+    "record": "14-16-2",
+    "logo": "https://assets.nhle.com/logos/nhl/svg/LAK_light.svg",
+    "odds": [
+     {
+      "providerId": 3,
+      "value": "1.89"
+     },
+     {
+      "providerId": 6,
+      "value": "1.85"
+     },
+     {
+      "providerId": 9,
+      "value": "-112"
+     },
+     {
+      "providerId": 7,
+      "value": "-110"
+     },
+     {
+      "providerId": 8,
+      "value": "-112"
+     },
+     {
+      "providerId": 10,
+      "value": "2.50"
+     }
+    ]
+   },
+   "homeTeam": {
+    "id": 29,
+    "name": {
+     "default": "Blue Jackets"
+    },
+    "abbrev": "CBJ",
+    "record": "15-17-1",
+    "logo": "https://assets.nhle.com/logos/nhl/svg/CBJ_light.svg",
+    "odds": [
+     {
+      "providerId": 3,
+      "value": "1.94"
+     },
+     {
+      "providerId": 6,
+      "value": "1.95"
+     },
+     {
+      "providerId": 9,
+      "value": "-108"
+     },
+     {
+      "providerId": 7,
+      "value": "-110"
+     },
+     {
+      "providerId": 8,
+      "value": "-109"
+     },
+     {
+      "providerId": 10,
+      "value": "2.50"
+     }
+    ]
+   }
+  },
+  {
+   "id": 2026020573,
+   "season": 20262027,
+   "gameType": 2,
+   "gameDate": "2026-12-19",
+   "venue": {
+    "default": "Grand Casino Arena"
+   },
+   "startTimeUTC": "2026-12-20T00:00:00Z",
+   "tvBroadcasts": [
+    {
+     "id": 287,
+     "market": "N",
+     "countryCode": "CA",
+     "network": "SNE",
+     "sequenceNumber": 30,
+     "parentId": 282,
+     "logoUrls": {
+      "light": "https://assets.nhle.com/logos/broadcast/287-light.svg",
+      "dark": "https://assets.nhle.com/logos/broadcast/287-dark.svg"
+     }
+    },
+    {
+     "id": 281,
+     "market": "N",
+     "countryCode": "CA",
+     "network": "TVAS",
+     "sequenceNumber": 120,
+     "logoUrls": {
+      "light": "https://assets.nhle.com/logos/broadcast/281-light.svg",
+      "dark": "https://assets.nhle.com/logos/broadcast/281-dark.svg"
+     }
+    },
+    {
+     "id": 758,
+     "market": "H",
+     "countryCode": "US",
+     "network": "Wild+",
+     "sequenceNumber": 211
+    },
+    {
+     "id": 648,
+     "market": "H",
+     "countryCode": "US",
+     "network": "MINNHL",
+     "sequenceNumber": 436
+    }
+   ],
+   "gameState": "FUT",
+   "gameScheduleState": "OK",
+   "awayTeam": {
+    "id": 8,
+    "name": {
+     "default": "Canadiens"
+    },
+    "abbrev": "MTL",
+    "record": "17-12-7",
+    "logo": "https://assets.nhle.com/logos/nhl/svg/MTL_light.svg",
+    "odds": [
+     {
+      "providerId": 3,
+      "value": "2.36"
+     },
+     {
+      "providerId": 7,
+      "value": "+142"
+     },
+     {
+      "providerId": 9,
+      "value": "+140"
+     },
+     {
+      "providerId": 8,
+      "value": "+141"
+     },
+     {
+      "providerId": 6,
+      "value": "2.25"
+     },
+     {
+      "providerId": 10,
+      "value": "3.15"
+     }
+    ]
+   },
+   "homeTeam": {
+    "id": 30,
+    "name": {
+     "default": "Wild"
+    },
+    "abbrev": "MIN",
+    "record": "24-7-6",
+    "logo": "https://assets.nhle.com/logos/nhl/svg/MIN_light.svg",
+    "odds": [
+     {
+      "providerId": 3,
+      "value": "1.61"
+     },
+     {
+      "providerId": 7,
+      "value": "-172"
+     },
+     {
+      "providerId": 9,
+      "value": "-166"
+     },
+     {
+      "providerId": 8,
+      "value": "-172"
+     },
+     {
+      "providerId": 6,
+      "value": "1.64"
+     },
+     {
+      "providerId": 10,
+      "value": "2.03"
+     }
+    ]
+   }
+  },
+  {
+   "id": 2026020574,
+   "season": 20262027,
+   "gameType": 2,
+   "gameDate": "2026-12-19",
+   "venue": {
+    "default": "Canada Life Centre"
+   },
+   "startTimeUTC": "2026-12-20T00:00:00Z",
+   "tvBroadcasts": [
+    {
+     "id": 289,
+     "market": "N",
+     "countryCode": "CA",
+     "network": "SNW",
+     "sequenceNumber": 34,
+     "parentId": 282,
+     "logoUrls": {
+      "light": "https://assets.nhle.com/logos/broadcast/289-light.svg",
+      "dark": "https://assets.nhle.com/logos/broadcast/289-dark.svg"
+     }
+    },
+    {
+     "id": 652,
+     "market": "A",
+     "countryCode": "US",
+     "network": "Prime Video",
+     "sequenceNumber": 331
+    }
+   ],
+   "gameState": "FUT",
+   "gameScheduleState": "OK",
+   "awayTeam": {
+    "id": 25,
+    "name": {
+     "default": "Stars"
+    },
+    "abbrev": "DAL",
+    "record": "20-11-2",
+    "logo": "https://assets.nhle.com/logos/nhl/svg/DAL_light.svg",
+    "odds": [
+     {
+      "providerId": 3,
+      "value": "1.66"
+     },
+     {
+      "providerId": 6,
+      "value": "1.72"
+     },
+     {
+      "providerId": 9,
+      "value": "-155"
+     },
+     {
+      "providerId": 7,
+      "value": "-152"
+     },
+     {
+      "providerId": 8,
+      "value": "-155"
+     },
+     {
+      "providerId": 10,
+      "value": "2.13"
+     }
+    ]
+   },
+   "homeTeam": {
+    "id": 52,
+    "name": {
+     "default": "Jets"
+    },
+    "abbrev": "WPG",
+    "record": "17-14-5",
+    "logo": "https://assets.nhle.com/logos/nhl/svg/WPG_light.svg",
+    "odds": [
+     {
+      "providerId": 3,
+      "value": "2.27"
+     },
+     {
+      "providerId": 6,
+      "value": "2.13"
+     },
+     {
+      "providerId": 9,
+      "value": "+130"
+     },
+     {
+      "providerId": 7,
+      "value": "+126"
+     },
+     {
+      "providerId": 8,
+      "value": "+127"
+     },
+     {
+      "providerId": 10,
+      "value": "3.00"
+     }
+    ]
+   }
+  },
+  {
+   "id": 2026020575,
+   "season": 20262027,
+   "gameType": 2,
+   "gameDate": "2026-12-19",
+   "venue": {
+    "default": "Rogers Arena"
+   },
+   "startTimeUTC": "2026-12-20T03:00:00Z",
+   "tvBroadcasts": [
+    {
+     "id": 282,
+     "market": "N",
+     "countryCode": "CA",
+     "network": "SN",
+     "sequenceNumber": 107,
+     "parentId": 282,
+     "logoUrls": {
+      "light": "https://assets.nhle.com/logos/broadcast/282-light.svg",
+      "dark": "https://assets.nhle.com/logos/broadcast/282-dark.svg"
+     }
+    },
+    {
+     "id": 314,
+     "market": "A",
+     "countryCode": "US",
+     "network": "NBCSCA",
+     "sequenceNumber": 406
+    }
+   ],
+   "gameState": "FUT",
+   "gameScheduleState": "OK",
+   "awayTeam": {
+    "id": 28,
+    "name": {
+     "default": "Sharks"
+    },
+    "abbrev": "SJS",
+    "record": "17-18-3",
+    "logo": "https://assets.nhle.com/logos/nhl/svg/SJS_light.svg",
+    "odds": [
+     {
+      "providerId": 3,
+      "value": "1.60"
+     },
+     {
+      "providerId": 6,
+      "value": "2.28"
+     },
+     {
+      "providerId": 9,
+      "value": "-162"
+     },
+     {
+      "providerId": 7,
+      "value": "-170"
+     },
+     {
+      "providerId": 8,
+      "value": "-170"
+     },
+     {
+      "providerId": 10,
+      "value": "2.00"
+     }
+    ]
+   },
+   "homeTeam": {
+    "id": 23,
+    "name": {
+     "default": "Canucks"
+    },
+    "abbrev": "VAN",
+    "record": "7-28-2",
+    "logo": "https://assets.nhle.com/logos/nhl/svg/VAN_light.svg",
+    "odds": [
+     {
+      "providerId": 3,
+      "value": "2.37"
+     },
+     {
+      "providerId": 6,
+      "value": "1.62"
+     },
+     {
+      "providerId": 9,
+      "value": "+136"
+     },
+     {
+      "providerId": 7,
+      "value": "+140"
+     },
+     {
+      "providerId": 8,
+      "value": "+138"
+     },
+     {
+      "providerId": 10,
+      "value": "3.15"
+     }
+    ]
+   }
+  }
+ ]
+}

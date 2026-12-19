@@ -38,7 +38,8 @@ def scrub(text: str) -> str:
 
 def describe(exc: BaseException) -> str:
     """str(exc) with web addresses shortened, or the exception's type name when the message is empty (httpx connect errors often are)."""
-    return scrub(str(exc).strip()) or type(exc).__name__
+    text = str(exc).strip().split("\nFor more information check:")[0]  # httpx adds a link to a web page about the status code
+    return scrub(text) or type(exc).__name__
 
 
 def is_offline_error(exc: BaseException) -> bool:

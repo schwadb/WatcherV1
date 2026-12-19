@@ -137,6 +137,29 @@ Other ways in: plug a USB stick into the Pi and copy files into
 `~/WatcherV1/dashboard/photos/`, or from a computer run
 `scp *.jpg pi@dashboard.local:~/WatcherV1/dashboard/photos/`.
 
+**Follow a shared album on your iPhone (no uploading).** Photos tab →
+**Shared album (iPhone)**. In the Photos app open (or make) a Shared Album, tap
+the people icon, switch on **Public Website**, tap **Share Link**, and paste the
+link into the box. From then on, a photo added to the album on anyone's phone is
+on the TV within half an hour, and a photo taken out of the album leaves the TV
+too. **Check the album now** fetches straight away; **Stop following** removes
+the album's photos and keeps the ones you uploaded yourself. Good to know:
+
+- Anyone who has the link can see the album, which is how Apple's public albums
+  work. The dashboard treats the link like a key: it is kept in `config.yaml`,
+  shown only on the settings page, and never sent to the TV page.
+- Videos are skipped. Photos arrive at up to 60 per check, so a big album fills
+  in over a few hours. They are stored in `photos/Shared album/` and are not
+  included in the phone's photo grid (they are managed from the Photos app).
+- This uses the same address Apple's own public album web page uses. Apple does
+  not publish it as a service for other programs, so it could change one day; if
+  it does, the status line on the card says the album could not be read and the
+  photos already fetched keep showing.
+- **Google Photos albums cannot be followed.** Google closed the door that
+  let apps read a shared album on 31 March 2025, and nothing free has replaced
+  it. To use Google Photos pictures, download them and upload them here, or add
+  them to an iCloud Shared Album.
+
 
 The slideshow is dealt like a deck of cards: every photo shows once, in random
 order, before any photo comes round again, then the deck is reshuffled (the last
@@ -285,6 +308,25 @@ starts fresh every morning, and each person's "done this week" count starts
 again on Monday. If you have set a PIN, each phone that ticks chores signs in
 with it once and stays signed in for 30 days. With no chores on the chart the
 panel stays off the TV.
+
+*Points (optional).* Give a chore a number in **Points** (1 to 100) and ticking
+it earns that many for the person it belongs to. The TV then shows a star count
+beside each name ("★ 12 this week · 40 in all") and the stars each chore is
+worth; the phone's Chores tab gains a **Points** card with everyone's totals
+and a **Start the totals again from zero** button for after a reward is handed
+out. Unticking a chore takes its points back. A chore set to "Everyone" earns
+nobody points, because the chart cannot know who did it. Leave every chore at 0
+and the word "points" never appears. Rewards themselves are yours to agree on;
+the dashboard only keeps count.
+
+**Month grid on the Family page.** The Family page shows the calendar as a
+month grid: five weeks starting with this week, today outlined, days gone by
+dimmed, up to three events in each square and "+2 more" when a day is fuller.
+All-day events are solid bars; timed ones show a short time ("3:30p"). The
+grid takes two thirds of the page, with the chore chart above the to-do list
+beside it. Settings → **Calendars** → **On the Family page** switches back to
+the day-by-day list, and **Weeks start on** picks Sunday or Monday. The Home
+page keeps the day list either way.
 
 The calendar lists every day of the week ahead, empty days included. When
 the week is taller than the panel it scrolls down slowly by itself, pauses, and
@@ -551,6 +593,23 @@ the clock panel's corner is the dashboard's own health: green when every feed
 is fresh, amber when something is stale, red when a feed has no data (hover it
 with a mouse to see which).
 
+### Text size, and a TV that cuts off the edges
+
+Settings → **Screen & desktop** has two choices for how the picture fits your TV.
+
+- **Text size on the TV**: Normal, Large (8% bigger) or Extra large (15%
+  bigger). Everything grows together, so each panel shows a little less: the
+  Home page's weather panel drops its day-by-day forecast first, for example.
+  The full-screen pages (Weather, Family, Scores, News, Markets) cope best with
+  the larger sizes.
+- **Empty margin round the edge**: None, Small (2%), Medium (3.5%) or Large
+  (5%). Some TVs enlarge the picture slightly and cut off its edges
+  ("overscan"). If the clock or the news ticker touches or runs off the edge of
+  your TV, pick a margin, or better, look in the TV's own picture menu for a
+  setting called "Just Scan", "Screen Fit", "Native" or "1:1" and choose that.
+
+Both take effect on the TV within a minute of saving.
+
 ### Night mode
 
 Settings → Screen → **Night mode** (on by default, 22:00 to 06:00): the board
@@ -674,6 +733,16 @@ schools report them, no live clock, and a game whose score hasn't been
 reported shows as "No score reported yet". Type your local schools into
 **Your local high schools** so their games sort first. College wrestling has
 no free score feed (ESPN and NCAA.com don't publish one), so it isn't offered.
+
+**When the usual scores source is down.** The scores come from ESPN. If ESPN
+does not answer, **NHL** and **MLB** scores switch by themselves to the leagues'
+own free scoreboards (NHL.com and MLB.com), and the line at the top of the board
+says so; they switch back as soon as ESPN answers. From there you get the score,
+the period or inning, records and the winner, but not the betting line. The
+other leagues have no free scoreboard of their own that needs no sign-up (the
+NBA's refused the test connection, and the NFL and the colleges publish none),
+so those show "the scores site did not answer" until ESPN is back. The
+favourite-teams box on the Home page uses ESPN only.
 
 ### Turning the TV off at night
 

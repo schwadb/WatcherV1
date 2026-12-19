@@ -1,0 +1,778 @@
+{
+ "_about": "A real answer from statsapi.mlb.com/api/v1/schedule (10 June 2026), trimmed to the fields the dashboard reads. Games marked _made_up had their state changed by hand.",
+ "dates": [
+  {
+   "date": "2026-06-10",
+   "games": [
+    {
+     "gamePk": 822970,
+     "gameDate": "2026-06-10T17:10:00Z",
+     "officialDate": "2026-06-10",
+     "status": {
+      "abstractGameState": "Final",
+      "codedGameState": "F",
+      "detailedState": "Final",
+      "statusCode": "F",
+      "startTimeTBD": false,
+      "abstractGameCode": "F"
+     },
+     "teams": {
+      "away": {
+       "team": {
+        "id": 111,
+        "name": "Boston Red Sox",
+        "abbreviation": "BOS",
+        "teamName": "Red Sox",
+        "clubName": "Red Sox"
+       },
+       "leagueRecord": {
+        "wins": 27,
+        "losses": 39
+       },
+       "score": 5,
+       "isWinner": false
+      },
+      "home": {
+       "team": {
+        "id": 139,
+        "name": "Tampa Bay Rays",
+        "abbreviation": "TB",
+        "teamName": "Rays",
+        "clubName": "Rays"
+       },
+       "leagueRecord": {
+        "wins": 40,
+        "losses": 25
+       },
+       "score": 7,
+       "isWinner": true
+      }
+     },
+     "linescore": {
+      "currentInning": 9,
+      "currentInningOrdinal": "9th",
+      "inningState": "Top",
+      "scheduledInnings": 9,
+      "innings": [
+       {
+        "num": 1,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 2,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 3,
+        "home": {
+         "runs": 1
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 4,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 5,
+        "home": {
+         "runs": 3
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 6,
+        "home": {
+         "runs": 1
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 7,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 8,
+        "home": {
+         "runs": 2
+        },
+        "away": {
+         "runs": 4
+        }
+       },
+       {
+        "num": 9,
+        "home": {
+         "runs": null
+        },
+        "away": {
+         "runs": 1
+        }
+       }
+      ]
+     },
+     "venue": {
+      "name": "Tropicana Field"
+     }
+    },
+    {
+     "gamePk": 823856,
+     "gameDate": "2026-06-10T22:40:00Z",
+     "officialDate": "2026-06-10",
+     "status": {
+      "abstractGameState": "Final",
+      "codedGameState": "F",
+      "detailedState": "Final",
+      "statusCode": "F",
+      "startTimeTBD": false,
+      "abstractGameCode": "F"
+     },
+     "teams": {
+      "away": {
+       "team": {
+        "id": 109,
+        "name": "Arizona Diamondbacks",
+        "abbreviation": "AZ",
+        "teamName": "D-backs",
+        "clubName": "Diamondbacks"
+       },
+       "leagueRecord": {
+        "wins": 34,
+        "losses": 33
+       },
+       "score": 0,
+       "isWinner": false
+      },
+      "home": {
+       "team": {
+        "id": 146,
+        "name": "Miami Marlins",
+        "abbreviation": "MIA",
+        "teamName": "Marlins",
+        "clubName": "Marlins"
+       },
+       "leagueRecord": {
+        "wins": 33,
+        "losses": 35
+       },
+       "score": 8,
+       "isWinner": true
+      }
+     },
+     "linescore": {
+      "currentInning": 9,
+      "currentInningOrdinal": "9th",
+      "inningState": "Top",
+      "scheduledInnings": 9,
+      "innings": [
+       {
+        "num": 1,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 2,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 3,
+        "home": {
+         "runs": 1
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 4,
+        "home": {
+         "runs": 6
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 5,
+        "home": {
+         "runs": 1
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 6,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 7,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 8,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 9,
+        "home": {
+         "runs": null
+        },
+        "away": {
+         "runs": 0
+        }
+       }
+      ]
+     },
+     "venue": {
+      "name": "loanDepot park"
+     }
+    },
+    {
+     "gamePk": 824103,
+     "gameDate": "2026-06-10T23:40:00Z",
+     "officialDate": "2026-06-10",
+     "status": {
+      "abstractGameState": "Final",
+      "codedGameState": "F",
+      "detailedState": "Final",
+      "statusCode": "F",
+      "startTimeTBD": false,
+      "abstractGameCode": "F"
+     },
+     "teams": {
+      "away": {
+       "team": {
+        "id": 140,
+        "name": "Texas Rangers",
+        "abbreviation": "TEX",
+        "teamName": "Rangers",
+        "clubName": "Rangers"
+       },
+       "leagueRecord": {
+        "wins": 33,
+        "losses": 34
+       },
+       "score": 6,
+       "isWinner": true
+      },
+      "home": {
+       "team": {
+        "id": 118,
+        "name": "Kansas City Royals",
+        "abbreviation": "KC",
+        "teamName": "Royals",
+        "clubName": "Royals"
+       },
+       "leagueRecord": {
+        "wins": 28,
+        "losses": 40
+       },
+       "score": 4,
+       "isWinner": false
+      }
+     },
+     "linescore": {
+      "currentInning": 10,
+      "currentInningOrdinal": "10th",
+      "inningState": "Bottom",
+      "scheduledInnings": 9,
+      "innings": [
+       {
+        "num": 1,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 2,
+        "home": {
+         "runs": 1
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 3,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 4,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 2
+        }
+       },
+       {
+        "num": 5,
+        "home": {
+         "runs": 1
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 6,
+        "home": {
+         "runs": 1
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 7,
+        "home": {
+         "runs": 1
+        },
+        "away": {
+         "runs": 1
+        }
+       },
+       {
+        "num": 8,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 1
+        }
+       },
+       {
+        "num": 9,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 10,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 2
+        }
+       }
+      ]
+     },
+     "venue": {
+      "name": "Kauffman Stadium"
+     }
+    },
+    {
+     "gamePk": 824590,
+     "gameDate": "2026-06-10T23:40:00Z",
+     "officialDate": "2026-06-10",
+     "status": {
+      "abstractGameState": "Final",
+      "codedGameState": "F",
+      "detailedState": "Final",
+      "statusCode": "F",
+      "startTimeTBD": false,
+      "abstractGameCode": "F"
+     },
+     "teams": {
+      "away": {
+       "team": {
+        "id": 144,
+        "name": "Atlanta Braves",
+        "abbreviation": "ATL",
+        "teamName": "Braves",
+        "clubName": "Braves"
+       },
+       "leagueRecord": {
+        "wins": 45,
+        "losses": 23
+       },
+       "score": 1,
+       "isWinner": false
+      },
+      "home": {
+       "team": {
+        "id": 145,
+        "name": "Chicago White Sox",
+        "abbreviation": "CWS",
+        "teamName": "White Sox",
+        "clubName": "White Sox"
+       },
+       "leagueRecord": {
+        "wins": 36,
+        "losses": 31
+       },
+       "score": 2,
+       "isWinner": true
+      }
+     },
+     "linescore": {
+      "currentInning": 9,
+      "currentInningOrdinal": "9th",
+      "inningState": "Top",
+      "scheduledInnings": 9,
+      "innings": [
+       {
+        "num": 1,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 2,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 3,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 4,
+        "home": {
+         "runs": 2
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 5,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 6,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 7,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 1
+        }
+       },
+       {
+        "num": 8,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 9,
+        "home": {
+         "runs": null
+        },
+        "away": {
+         "runs": 0
+        }
+       }
+      ]
+     },
+     "venue": {
+      "name": "Rate Field"
+     }
+    },
+    {
+     "gamePk": 824348,
+     "gameDate": "2026-06-11T00:40:00Z",
+     "officialDate": "2026-06-10",
+     "status": {
+      "abstractGameState": "Live",
+      "codedGameState": "I",
+      "detailedState": "In Progress",
+      "statusCode": "I",
+      "startTimeTBD": false,
+      "abstractGameCode": "L"
+     },
+     "teams": {
+      "away": {
+       "team": {
+        "id": 112,
+        "name": "Chicago Cubs",
+        "abbreviation": "CHC",
+        "teamName": "Cubs",
+        "clubName": "Cubs"
+       },
+       "leagueRecord": {
+        "wins": 34,
+        "losses": 34
+       },
+       "score": 2,
+       "isWinner": null
+      },
+      "home": {
+       "team": {
+        "id": 115,
+        "name": "Colorado Rockies",
+        "abbreviation": "COL",
+        "teamName": "Rockies",
+        "clubName": "Rockies"
+       },
+       "leagueRecord": {
+        "wins": 26,
+        "losses": 42
+       },
+       "score": 3,
+       "isWinner": null
+      }
+     },
+     "linescore": {
+      "currentInning": 7,
+      "currentInningOrdinal": "7th",
+      "inningState": "Top",
+      "scheduledInnings": 9,
+      "innings": [
+       {
+        "num": 1,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 2,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 3,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 4,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 1
+        }
+       },
+       {
+        "num": 5,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       },
+       {
+        "num": 6,
+        "home": {
+         "runs": 0
+        },
+        "away": {
+         "runs": 0
+        }
+       }
+      ]
+     },
+     "venue": {
+      "name": "Coors Field"
+     },
+     "_made_up": "state changed by hand to a game in progress"
+    },
+    {
+     "gamePk": 824022,
+     "gameDate": "2026-06-11T01:38:00Z",
+     "officialDate": "2026-06-10",
+     "status": {
+      "abstractGameState": "Preview",
+      "codedGameState": "S",
+      "detailedState": "Scheduled",
+      "statusCode": "S",
+      "startTimeTBD": false,
+      "abstractGameCode": "P"
+     },
+     "teams": {
+      "away": {
+       "team": {
+        "id": 117,
+        "name": "Houston Astros",
+        "abbreviation": "HOU",
+        "teamName": "Astros",
+        "clubName": "Astros"
+       },
+       "leagueRecord": {
+        "wins": 31,
+        "losses": 39
+       },
+       "score": null,
+       "isWinner": null
+      },
+      "home": {
+       "team": {
+        "id": 108,
+        "name": "Los Angeles Angels",
+        "abbreviation": "LAA",
+        "teamName": "Angels",
+        "clubName": "Angels"
+       },
+       "leagueRecord": {
+        "wins": 27,
+        "losses": 42
+       },
+       "score": null,
+       "isWinner": null
+      }
+     },
+     "linescore": {},
+     "venue": {
+      "name": "Angel Stadium"
+     },
+     "_made_up": "state changed by hand to a game not yet started"
+    },
+    {
+     "gamePk": 823618,
+     "gameDate": "2026-06-10T23:10:00Z",
+     "officialDate": "2026-06-10",
+     "status": {
+      "abstractGameState": "Final",
+      "codedGameState": "D",
+      "detailedState": "Postponed",
+      "statusCode": "DR",
+      "startTimeTBD": false,
+      "abstractGameCode": "F"
+     },
+     "teams": {
+      "away": {
+       "team": {
+        "id": 138,
+        "name": "St. Louis Cardinals",
+        "abbreviation": "STL",
+        "teamName": "Cardinals",
+        "clubName": "Cardinals"
+       },
+       "leagueRecord": {
+        "wins": 37,
+        "losses": 28
+       },
+       "score": null,
+       "isWinner": null
+      },
+      "home": {
+       "team": {
+        "id": 121,
+        "name": "New York Mets",
+        "abbreviation": "NYM",
+        "teamName": "Mets",
+        "clubName": "Mets"
+       },
+       "leagueRecord": {
+        "wins": 29,
+        "losses": 38
+       },
+       "score": null,
+       "isWinner": null
+      }
+     },
+     "linescore": {},
+     "venue": {
+      "name": "Citi Field"
+     },
+     "_made_up": "state changed by hand to a postponed game"
+    }
+   ]
+  }
+ ]
+}
