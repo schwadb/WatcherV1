@@ -71,6 +71,9 @@ async function pass(name, width, height) {
   check(`${name}: all seven pages were visited`, ["home", "weather", "photos", "family", "sports", "news", "markets"].every((k) => seen.includes(k)), seen.join(", "));
   check(`${name}: the page's own code reported no errors`, errors.length === 0, errors.slice(0, 4).join(" | "));
   check(`${name}: nothing the page asked the dashboard for was refused`, refused.length === 0, [...new Set(refused)].slice(0, 6).join(" | "));
+  const jobs = await tv.evaluate(() => (window.dashboardTimers ? window.dashboardTimers() : []));
+  const wanted = ["clock", "heartbeat", "health", "config:watch", "panels:idle-check", "photos:next", "poll:weather", "poll:calendar", "poll:news", "page:turn"];
+  check(`${name}: the page's repeating jobs are all running, each once (clock, still-here signal, data refreshes, page turns)`, wanted.every((j) => jobs.includes(j)) && new Set(jobs).size === jobs.length, `missing: ${wanted.filter((j) => !jobs.includes(j)).join(", ")}`);
   const edge = await tv.evaluate(() => { const b = document.body.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(innerWidth - b.right), Math.round(innerHeight - b.bottom)]; });
   await tv.close();
   return edge;

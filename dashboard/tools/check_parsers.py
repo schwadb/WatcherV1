@@ -1488,5 +1488,27 @@ check("schema: a hand-edited file with wrong values still loads, with working va
 
 check("log: the addresses of web requests (which carry keys and private links) are not written to the log", _lg.getLogger("httpx").getEffectiveLevel() >= _lg.WARNING and _lg.getLogger("httpcore").getEffectiveLevel() >= _lg.WARNING)
 
+# ---- The TV page's script is kept as parts in static/tv/ and joined by the server ----
+from app import pages as _pg
+_js = _pg.tv_script()
+_parts = sorted(p.name for p in (ROOT / "static" / "tv").glob("*.js"))
+_marks = [_js.index(f"static/tv/{n} ") for n in _parts]
+check("TV script: the parts in static/tv/ are joined in name order, each announced by name, inside one wrapper",
+      len(_parts) >= 10 and _marks == sorted(_marks) and _js.startswith("/* Watcher Dashboard front end") and _js.rstrip().endswith("})();")
+      and all((ROOT / "static" / "tv" / n).read_text(encoding="utf-8") in _js for n in _parts) and not (ROOT / "static" / "app.js").exists())
+check("TV script: helpers come first and the start-up code last, because the parts run in that order", _parts[0] == "01-helpers.js" and _parts[-1].endswith("-boot.js") and "DOMContentLoaded" in (ROOT / "static" / "tv" / _parts[-1]).read_text(encoding="utf-8"))
+class _Rq:
+    def __init__(self, tag=None): self.headers = {"if-none-match": tag} if tag else {}
+_first = _pg.tv_script_response(_Rq())
+_again = _pg.tv_script_response(_Rq(_first.headers["etag"]))
+check("TV script: it is sent as one file that the browser re-checks, and is not sent again while it has not changed",
+      _first.status_code == 200 and _first.media_type == "text/javascript" and _first.headers["cache-control"] == "no-cache" and _first.body.decode() == _js
+      and _again.status_code == 304 and _again.body == b"" and _pg.tv_script_response(_Rq('"something-else"')).status_code == 200)
+check("TV script: the page's address for it is unchanged, and its link changes when any part changes", '/static/app.js?v=' in _pg.page_html("index.html") and _pg.static_version() == format(max(int(p.stat().st_mtime) for p in (ROOT / "static").rglob("*") if p.suffix in (".css", ".js") and p.is_file()), "x"))
+_tvsrc = "".join((ROOT / "static" / "tv" / n).read_text(encoding="utf-8") for n in _parts)
+check("TV script: repeating jobs go through the one timer list (no setInterval outside it)", _tvsrc.count("setInterval(") == 1 and "timers.every(" in _tvsrc and "window.dashboardTimers" in _tvsrc)
+check("TV script: every full-screen panel is on the one list that Escape and the quiet-room check use",
+      all(f'overlays.add({{ id: "{i}"' in _tvsrc for i in ("takeover", "scores-full", "music-full", "chron-full", "globe-full", "cam-full", "cam-wall")) and _tvsrc.count("overlays.add({") == 8)  # seven panels and the line that explains it
+
 print(f"\n{sum(checks)}/{len(checks)} checks passed")
 sys.exit(0 if all(checks) else 1)

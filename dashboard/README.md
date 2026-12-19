@@ -274,6 +274,11 @@ project yet.
   Each save keeps the previous file next to it as `config.yaml.bak`. If
   `config.yaml` is ever damaged (a hand edit gone wrong, say), the dashboard
   still starts from that copy and the Settings tab says what is wrong.
+  A smaller slip is caught too: a word where a number goes, a number far out of
+  range, or a misspelled section name. The dashboard starts anyway, uses the
+  normal value for that one setting, and says so in a yellow box at the top of
+  the settings page (for example: "config.yaml: calendar → days_ahead should be
+  a whole number from 1 to 60, but is 'lots'. Using 7 until it is fixed.").
 - `~/WatcherV1/dashboard/.env` holds your keys, links and PIN. Only your account
   on the computer can read it.
 - `~/WatcherV1/dashboard/photos/` is the photo folder and `data/` holds the to-do list and notes.
@@ -880,6 +885,10 @@ the Music tab removes the connection.
 - **System tab** shows what is still missing and lets you restart.
 - **A yellow box at the top of the settings page** lists anything the dashboard
   found wrong with itself (see "Keeping watch" above).
+- **A yellow box that starts with "config.yaml:"** means a setting in that
+  file has a value the dashboard can't use (this only happens after editing the
+  file by hand). It names the setting and what is being used instead. Fix the
+  line, or simply set it again on the settings page and press Save.
 - **A setting went wrong and you can't tell which:** System tab → Backups →
   **Restore** last night's backup.
 - **See what the server is doing:** `journalctl -u dashboard -f`
@@ -1000,19 +1009,84 @@ from `~/WatcherV1/dashboard`; it is safe to repeat.
 
 ## For developers
 
-Plain Python 3.11 + FastAPI on the back end, vanilla HTML/CSS/JS on the front
+Plain Python 3.11+ and FastAPI on the back end, plain HTML/CSS/JS on the front
 end, no build step. Leaflet is vendored under `static/vendor/`. `config.yaml`
 is git-ignored; `config.example.yaml` is the template.
+
+Where things are:
+
+| Folder | What is in it |
+|---|---|
+| `app/main.py` | Starts everything; the TV page's data addresses (`/api/weather` and so on) |
+| `app/sources/` | One file per outside source (weather, calendar, scores, news, album...) |
+| `app/manage/` | Everything behind the settings page, one file per subject: `signin.py`, `photos.py`, `family.py` (to-do, notes, messages, events, chores), `settings.py` (reading, checking and saving settings), `addons.py`, `lookups.py`, `system.py`, `music.py` |
+| `app/schema.py` | Checks `config.yaml` at start, so a hand edit can't stop the dashboard |
+| `app/backup.py`, `app/health.py`, `app/cameras.py` | Self-contained features with their own addresses |
+| `static/tv/` | The TV page's script, in parts (see below) |
+| `static/manage.*` | The settings page |
+| `tools/` | Checks and helpers |
+
+**The TV page's script** is the files in `static/tv/`, in name order
+(`01-helpers.js` first, `14-boot.js` last). The server joins them into the one
+file the page asks for (`/static/app.js`), so there is still no build step:
+edit a part, reload the page. They share one scope, so a function in one part
+can be used in any other. Two helpers in `01-helpers.js` are worth knowing:
+
+- `timers`: anything that repeats, or that may need calling off, is started
+  under a name (`timers.every("clock", 1000, draw)`, `timers.after(...)`,
+  `timers.stop(...)`). Starting a name again replaces the old job, so nothing
+  runs twice. Type `dashboardTimers()` in the browser's console to see what the
+  page is doing.
+- `overlays`: every full-screen panel adds itself to one list
+  (`overlays.add({ id, isOpen, close, idleMs })`). Escape, the "is something
+  covering the board" flag and closing-when-the-room-is-quiet all read that
+  list, so a new panel needs one line, not three.
+
+**Checks.** One command runs everything on a throw-away copy with made-up
+data, so your real settings, photos and lists are never touched:
+
+```bash
+bash tools/run_checks.sh            # no PIN set
+bash tools/run_checks.sh abc12345   # the same again with a PIN set
+```
+
+It runs the unit checks (`tools/check_parsers.py`), the smoke test
+(`tools/smoke.sh`, every `/api/*` address), every TV page at three sizes in a
+real browser (`tools/check_tv_pages.mjs`: nothing off the screen, no panel on
+top of another, content drawn, no errors), the whole settings page
+(`tools/check_manage.mjs`), and then reads the server's log for errors. The
+browser parts need Node with Playwright (`npm install playwright &&
+npx playwright install chromium`). Add `SHOTS=some/folder` to keep a
+screenshot of every TV page. The long part takes about ten minutes.
+
+What those checks cover of the places the bugs used to be:
+
+- **Saving:** two saves at the same moment both land; the previous file is
+  kept as `config.yaml.bak`; a damaged or hand-edited file still starts the
+  dashboard; one card's save does not lose what is typed in another.
+- **Restarts:** the last good data survives a restart and is shown until the
+  first fetch; people stay signed in; the TV keeps its page and waits while the
+  server is away, and loads the new page once it is back; a frozen TV page is
+  reopened (at most three times a day); the Update button restarts only when
+  there is new code.
+- **Outages:** a source that stops answering is marked out of date after the
+  right time; the second scores source takes over for the NHL and MLB; a storm
+  warning that has ended leaves the screen, and one you put away stays away;
+  full-screen panels and the settings page go back to the dashboard when
+  nobody touches anything.
+
+GitHub runs the same checks on every change and once a week
+(`.github/workflows/dashboard-checks.yml`), and looks every locked package up
+against the public list of known security problems (`pip-audit`).
+
+Other commands:
 
 ```bash
 python3 -m venv .venv && bash deploy/packages.sh      # the tested package versions (requirements.lock)
 bash tools/relock.sh                                # refresh requirements.lock (needs uv)
 .venv/bin/python tools/make_sample_photos.py        # three sample photos
 DASHBOARD_MOCK=1 .venv/bin/uvicorn app.main:app --port 8080   # sample data, no network needed
-bash tools/smoke.sh                                 # checks every /api/* endpoint
 .venv/bin/python tools/check_calendar.py            # recurring-event parsing checks
-.venv/bin/python tools/check_parsers.py             # alerts, moon, hourly, sports, multi-calendar checks
-node tools/check_manage.mjs http://127.0.0.1:8080 photo.jpg   # settings page end-to-end (needs Playwright for Node)
 node tools/screenshot.mjs http://127.0.0.1:8080 out.png
 ```
 

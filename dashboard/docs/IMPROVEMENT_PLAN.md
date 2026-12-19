@@ -160,6 +160,46 @@ security and operations).
   it. Those lines are no longer written. Old log lines remain until the journal
   rotates; they are readable only by people who can already log in to the computer.
 
+**19 December 2026: Step 5 is done. That was the last step.**
+
+- **The settings code is in smaller files.** `app/manage.py` (2,090 lines by then) is now the
+  folder `app/manage/`, one file per subject (sign-in, photos, family, settings,
+  add-ons, look-ups, system, music). Every web address is the same as before; that was
+  compared by machine, all 62 of them.
+- **Hand edits are checked.** `app/schema.py` reads `config.yaml` at start and catches a
+  word where a number goes, a number out of range, a bad choice, clock time or time
+  zone, and a likely misspelling of a section name. The dashboard starts anyway, uses
+  the normal value for that one setting, and says so in a yellow box on the settings page.
+- **The TV page's script is in smaller files.** `static/app.js` (2,280 lines) is now
+  fourteen parts in `static/tv/`. The server joins them into the one file the page asks
+  for, so there is still no build step. The joined file was compared with the old one,
+  character for character, before anything else was changed.
+  - One timer list: every repeating job and every wait that something may need to call
+    off now has a name and goes through `timers` (45 places). A job started twice
+    replaces itself instead of running double. Left as plain timers on purpose: seven
+    one-off nudges of a second or two, three waits inside a promise, and the camera
+    player's own reconnect wait (one per camera picture).
+  - One panel list: the seven full-screen panels each add themselves to `overlays`.
+    Escape, "is something covering the board" and closing when nobody touches anything
+    all read that list; before, each was its own hand-kept list.
+  - Not done, on purpose: the parts still share one scope instead of being separate
+    modules that import from each other. That would have meant rewriting how every part
+    reaches every other, with no way to try it on the real TV first. The settings
+    page's script (`static/manage.js`, 1,300 lines) was not split.
+- **Tests.** `bash tools/run_checks.sh` runs everything on a throw-away copy with
+  made-up data: the unit checks, the smoke test, a new check of every TV page at three
+  sizes in a real browser (nothing off the screen, no panel on top of another, content
+  drawn, no errors, repeating jobs running), the settings-page suite, and a read of the
+  server log. GitHub runs the same on every change and every Monday. The checks for
+  saves, restarts and outages that were written with each fix in Steps 1 to 3 are
+  listed in the README under "For developers".
+- **Found along the way:** the weekly look-up of known security problems, run for the
+  first time, reported 76 entries, all against one package: the image library
+  (Pillow 11.3.0). It is now on 13.0.0, where none are reported, and every check
+  passes on it. The dashboard only opens photos you or your shared album give it, so
+  the exposure was small, but it is closed. Installing this update needs the packages
+  step (the Update button does it; by hand it is `bash deploy/packages.sh`).
+
 Answers to the open questions: remote access is off; the TV is an LCD/LED Toshiba, so
 burn-in is not a concern; the family features wanted are chores and adding events.
 
@@ -367,9 +407,9 @@ Listed in the order I would build them. All are managed from the phone page.
 
 | Work | Size |
 |---|---|
-| Split `app/manage.py` (1,670 lines, 60 routes) into smaller files, and check settings with a schema that also covers hand edits | L |
-| Split `static/app.js` (2,056 lines) into modules with one shared timer system and one overlay manager | L |
-| Tests for restarts, saves and outages, since that is where the bugs were | M |
+| Split `app/manage.py` (1,670 lines, 60 routes) into smaller files, and check settings with a schema that also covers hand edits. **Done** | L |
+| Split `static/app.js` (2,056 lines) into modules with one shared timer system and one overlay manager. **Done as fourteen parts joined by the server, with the timer list and the panel list; see Progress for what was left alone** | L |
+| Tests for restarts, saves and outages, since that is where the bugs were. **Done: written with each fix, now run by one command and by GitHub** | M |
 
 ## Open questions
 

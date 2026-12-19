@@ -333,7 +333,7 @@ def validate_config(body: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     return clean, errors
 
 
-TEXT_SIZES = ("normal", "large", "xlarge")  # the TV page turns these into a zoom (static/app.js, applyScreenFit)
+TEXT_SIZES = ("normal", "large", "xlarge")  # the TV page turns these into a zoom (static/tv/14-boot.js, applyScreenFit)
 
 
 def _quote_times(value: Any) -> Any:

@@ -16,12 +16,12 @@ from functools import partial
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import auth, backup, cameras, globe, health, manage, mock, tunnel
-from .pages import page_response
+from .pages import page_response, tv_script_response
 from .cache import SourceCache, describe, first_wait, next_interval, refresh_once, run_poller
 from .config import Settings, load_settings
 from .sources import album as album_src
@@ -457,6 +457,12 @@ async def index():
 async def service_worker():
     """The TV page's safety net (static/sw.js). It has to be served from the top folder to cover the whole page."""
     return FileResponse(STATIC_DIR / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/static/app.js")
+async def tv_page_script(request: Request):
+    """The TV page's script, joined from the parts in static/tv/ (see app/pages.py)."""
+    return tv_script_response(request)
 
 
 class FreshStaticFiles(StaticFiles):
