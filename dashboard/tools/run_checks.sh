@@ -44,7 +44,7 @@ grep -q "smoke test passed" "$WORK/smoke.log" || { grep -v "^ok\|^skip" "$WORK/s
 export NODE_PATH="${NODE_PATH:+$NODE_PATH:}$HERE/node_modules:$HERE/../node_modules:$(npm root -g 2> /dev/null)"
 if command -v node > /dev/null && node -e 'require("playwright")' 2> /dev/null; then
   step "The TV pages, one by one"
-  if node tools/check_tv_pages.mjs "http://127.0.0.1:$PORT" "${SHOTS:-$WORK/shots}" > "$WORK/tv.log" 2>&1; then tail -1 "$WORK/tv.log"; else grep -v "^PASS" "$WORK/tv.log" | tail -30; failed=1; fi
+  if DASHBOARD_PIN="$PIN" node tools/check_tv_pages.mjs "http://127.0.0.1:$PORT" "${SHOTS:-$WORK/shots}" > "$WORK/tv.log" 2>&1; then tail -1 "$WORK/tv.log"; else grep -v "^PASS" "$WORK/tv.log" | tail -30; failed=1; fi
   step "The settings page and everything behind it (the long one)"
   if DASHBOARD_PIN="$PIN" node tools/check_manage.mjs "http://127.0.0.1:$PORT" > "$WORK/manage.log" 2>&1; then tail -1 "$WORK/manage.log"; else grep -v "^PASS" "$WORK/manage.log" | cut -c1-600 | tail -30; failed=1; fi
   rm -f manage.png
