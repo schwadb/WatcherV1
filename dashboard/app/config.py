@@ -73,6 +73,8 @@ DEFAULTS: dict[str, Any] = {
     "scores": {"leagues": ["football/nfl", "football/college-football", "basketball/nba", "baseball/mlb", "hockey/nhl", "basketball/mens-college-basketball",
                            "volleyball/womens-college-volleyball", "baseball/college-baseball", "nsaa/fb", "nsaa/vb", "nsaa/bb", "nsaa/gb", "nsaa/wr"],
                "high_schools": []},  # names (or parts of names) of the local high schools to list first  # the sound output picked on the Music tab, re-applied at start-up
+    "backup": {"enabled": True, "folder": "~/WatcherBackups", "time": "03:15", "keep": 14, "photos": False},  # Settings → System → Backups
+    "health": {"watchdog": True, "ntfy_topic": "", "ntfy_server": "https://ntfy.sh"},  # Settings → System → Health
     "server": {"host": "0.0.0.0", "port": 8080},
 }
 

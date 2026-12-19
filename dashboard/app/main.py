@@ -20,7 +20,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, cameras, globe, manage, mock, tunnel
+from . import auth, backup, cameras, globe, health, manage, mock, tunnel
 from .pages import page_response
 from .cache import SourceCache, describe, first_wait, next_interval, refresh_once, run_poller
 from .config import Settings, load_settings
@@ -329,14 +329,20 @@ async def lifespan(app: FastAPI):
     app.state.camera_install.on_done = partial(cameras_installed, app)
     app.state.camera_monitor = cameras.Monitor(app.state, app.state.client, FIXTURES / "cameras")
     camera_task = asyncio.create_task(app.state.camera_monitor.run(), name="camera-monitor")
+    app.state.backup = backup.BackupState()
+    app.state.health = health.Monitor(app)
     await start_sources(app, settings)
-    scheduler = asyncio.create_task(display_scheduler(app), name="display-scheduler")
+    helpers = [
+        asyncio.create_task(display_scheduler(app), name="display-scheduler"), camera_task,
+        asyncio.create_task(backup.scheduler(app), name="backup-scheduler"),
+        asyncio.create_task(app.state.health.run(), name="health-monitor"),
+    ]
     try:
         yield
     finally:
-        scheduler.cancel()
-        camera_task.cancel()
-        await asyncio.gather(scheduler, camera_task, return_exceptions=True)
+        for task in helpers:
+            task.cancel()
+        await asyncio.gather(*helpers, return_exceptions=True)
         await stop_sources(app)
         await app.state.client.aclose()
 
@@ -345,6 +351,8 @@ app = FastAPI(title="Watcher Dashboard", lifespan=lifespan)
 app.state.started = STARTED
 app.include_router(manage.router)  # literal routes first; the /api/{name} catch-all below comes last
 app.include_router(cameras.router)
+app.include_router(backup.router)
+app.include_router(health.router)
 app.add_middleware(
     globe.GlobeProxy, client_getter=lambda: app.state.client,
     port_getter=lambda: int((app.state.settings.cfg.get("globe") or {}).get("port") or globe.DEFAULT_PORT),

@@ -2175,6 +2175,14 @@
     setTimeout(watchConfigVersion, 60000);
   }
 
+  // Once a minute the page tells the server "still here". If the browser window is open but this stops
+  // (a frozen or crashed page), the server closes the window and opens it again.
+  function startHeartbeat() {
+    const beat = () => fetch("/api/tv/heartbeat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ page: document.body.dataset.page || "" }), cache: "no-store" }).catch(() => {});
+    beat();
+    setInterval(beat, 60000);
+  }
+
   // ---------- boot ---------------------------------------------------------------------------
   async function boot() {
     try { state.config = await getJSON("/api/config"); state.configVersion = state.config.config_version; state.serverStarted = state.config.started ?? null; } catch (err) { console.warn("config", err); }
@@ -2188,6 +2196,7 @@
     startClock();
     renderCountdowns();
     startHealth();
+    startHeartbeat();
     startWidget("weather", every("weather", 300), renderWeather);
     startWidget("alerts", every("alerts", 300), renderAlerts, () => { state.alerts = null; $("alert-banner").classList.add("hidden"); document.body.classList.remove("has-alert"); });
     setInterval(() => { if (state.alerts) renderAlerts(state.alerts); }, 60000);

@@ -168,6 +168,19 @@ globe:                        # God's Eye View 3D globe (☰ → Globe, key V); 
 remote:                       # reach the dashboard from away through a Cloudflare Tunnel (System → Remote access)
   hostname: ""                # the public name you gave the tunnel, e.g. board.example.com
 
+
+backup:                       # a nightly copy of the settings, keys and family data (Settings → System → Backups)
+  enabled: true
+  folder: "~/WatcherBackups"  # best on another drive, for example a USB stick: /run/media/you/USB/WatcherBackups
+  time: "03:15"
+  keep: 14                    # nightly backups to keep
+  photos: false               # also copy the photos there (new ones only; nothing is deleted from the copy)
+
+health:                       # the dashboard checks itself every minute (Settings → System → Keeping watch)
+  watchdog: true              # if the TV page stops answering, close its window and open it again
+  ntfy_topic: ""              # set one to get a message on your phone (free ntfy app) when something is wrong
+  ntfy_server: "https://ntfy.sh"
+
 server:
   host: "0.0.0.0"
   port: 8080

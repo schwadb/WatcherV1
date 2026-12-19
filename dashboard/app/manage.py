@@ -1758,11 +1758,13 @@ async def display_set(request: Request, action: str):
         ok, result = await close_dashboard()
         if not ok:
             raise HTTPException(500, f"Could not close the dashboard window: {result}")
+        request.app.state.health.window_wanted(False)  # the family chose the desktop: don't reopen it
         return {"ok": True, "message": "The Pi is now showing its desktop. Open the dashboard again from the desktop icon or this page.", "result": result}
     if action == "dashboard":
         ok, result = await launch_dashboard(int(_settings(request).cfg["server"]["port"]))
         if not ok:
             raise HTTPException(500, f"Could not open the dashboard window: {result}")
+        request.app.state.health.window_wanted(True)
         return {"ok": True, "message": "Opening the dashboard on the Pi's screen.", "result": result}
     raise HTTPException(404)
 

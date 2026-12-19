@@ -91,6 +91,24 @@ security and operations).
 - Also: a refresh time that can't be worked out (a hand-edited setting) falls back to
   five minutes instead of stopping that source.
 
+**19 December 2026: backups and "keeping watch" are in.**
+
+- Backups: a nightly file with the settings, keys and family data, 14 kept, in
+  `~/WatcherBackups` unless changed; optional copy of the photos; **Back up now** and
+  **Restore** on the System tab. A restore saves the present state first. A backup
+  file that is damaged, or that tries to write anywhere outside the dashboard, is
+  refused.
+- Keeping watch: the TV page reports in every minute and a frozen page gets its
+  window reopened (three times a day at most, never while the screen is off, never
+  after someone chose the desktop). Stuck data sources, the camera bridge, the
+  tunnel, failed or missing backups and a nearly full disk are listed in a yellow
+  box at the top of the settings page.
+- Optional messages to the phone through the free ntfy app. Nothing personal is
+  sent, and no message was sent to the real service during testing (the test server
+  only records what it would send).
+- Not tested on the real TV: the window restart uses the same close and open
+  commands as the System tab's Desktop and Dashboard buttons, which are in daily use.
+
 Answers to the open questions: remote access is off; the TV is an LCD/LED Toshiba, so
 burn-in is not a concern; the family features wanted are chores and adding events.
 

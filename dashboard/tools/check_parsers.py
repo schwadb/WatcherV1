@@ -1019,5 +1019,136 @@ check("photos: four scans at the same moment all finish with every photo and lea
       _results == [4, 4, 4, 4] and sorted(f.suffix for f in (_phdir / "cache").iterdir()) == [".jpg"] * 4)
 if not checks[-1]: print("   ", _results, sorted(f.name for f in (_phdir / "cache").iterdir()))
 
+# ---- backups ------------------------------------------------------------------------------------
+from app import backup as _bk, health as _hl  # noqa: E402
+import tarfile as _tar, io as _io  # noqa: E402
+_bkroot = Path(_tmp.mkdtemp())
+(_bkroot / "data").mkdir(); (_bkroot / "photos").mkdir(); (_bkroot / "cache").mkdir()
+(_bkroot / "config.yaml").write_text("location:\n  name: Testville\nbackup:\n  time: 03:15\n")
+(_bkroot / ".env").write_text("DASHBOARD_PIN=abc12345\n")
+(_bkroot / "data" / "todo.json").write_text('{"items": [{"text": "milk"}]}')
+(_bkroot / "data" / "sessions.json").write_text('{"s": 1}')
+(_bkroot / "data" / "half.json.123.tmp").write_text("x")
+_Img.new("RGB", (64, 48), (1, 2, 3)).save(_bkroot / "photos" / "a.jpg")
+def _BS(**bk):
+    return type("S", (), {"cfg": {"backup": {"enabled": True, "folder": str(_bkroot / "out"), "time": "03:15", "keep": 2, "photos": True, **bk}, "location": {"timezone": "America/Chicago"}},
+                          "root": _bkroot, "config_path": _bkroot / "config.yaml", "data_dir": _bkroot / "data", "cache_dir": _bkroot / "cache", "photo_dir": _bkroot / "photos", "timezone": "America/Chicago"})()
+_b1 = _bk.make_backup(_BS(), "nightly", now=datetime(2026, 12, 18, 9, 15, tzinfo=_utc).timestamp())
+_arc = _bkroot / "out" / _b1["name"]
+with _tar.open(_arc) as _t:
+    _names = sorted(_t.getnames())
+check("backup: the file holds the settings, the keys and the family data, but not sign-ins or half-written files",
+      _names == [".env", "backup.json", "config.yaml", "data/todo.json"] and _b1["name"] == "watcher-backup-20261218-031500-nightly.tar.gz")
+check("backup: the file and its folder are private to this account, and no temporary file is left", _arc.stat().st_mode & 0o777 == 0o600 and (_bkroot / "out").stat().st_mode & 0o777 == 0o700
+      and sorted(f.name for f in (_bkroot / "out").iterdir()) == ["photos", _b1["name"]])
+check("backup: photos are copied beside it, and a second run copies only what is new", _b1["photos_copied"] == 1 and (_bkroot / "out" / "photos" / "a.jpg").exists()
+      and _bk.make_backup(_BS(), "manual", now=datetime(2026, 12, 18, 10, 0, tzinfo=_utc).timestamp())["photos_copied"] == 0)
+_state = _bk.BackupState()
+_listed = _bk.list_backups(_bkroot / "out")
+_at = lambda h, m, d=18: datetime(2026, 12, d, h, m, tzinfo=_Z("America/Chicago")).timestamp()  # noqa: E731
+check("backup: tonight's is due after the set time when none was made today, and not twice",
+      _bk.due(_BS(), _listed, _state, _at(4, 0)) is False and _bk.due(_BS(), _listed, _state, _at(2, 0, 19)) is False and _bk.due(_BS(), _listed, _state, _at(3, 15, 19)) is True
+      and _bk.due(_BS(), _listed, _state, _at(14, 0, 19)) is True and _bk.due(_BS(enabled=False), _listed, _state, _at(14, 0, 19)) is False)
+_failed = _bk.BackupState(last_at=_at(3, 16, 19), last_ok=False)
+check("backup: after a failed try it waits an hour before trying again", _bk.due(_BS(), _listed, _failed, _at(3, 40, 19)) is False and _bk.due(_BS(), _listed, _failed, _at(4, 17, 19)) is True)
+for _d in (19, 20, 21):
+    _bk.make_backup(_BS(photos=False), "nightly", now=_at(3, 15, _d))
+_gone = _bk.prune(_bkroot / "out", 2)
+check("backup: only the newest nightly ones are kept; ones made by hand are left alone",
+      len(_gone) == 2 and [b["reason"] for b in _bk.list_backups(_bkroot / "out")] == ["nightly", "nightly", "manual"])
+
+(_bkroot / "data" / "todo.json").write_text('{"items": []}')
+(_bkroot / "config.yaml").write_text("location:\n  name: Changed\n")
+(_bkroot / "data" / "new.json").write_text('{"kept": true}')
+_res = _bk.restore(_BS(), "watcher-backup-20261218-040000-manual.tar.gz")
+check("restore: the settings and data go back, files made since are left alone, and the state before it is saved first",
+      "Testville" in (_bkroot / "config.yaml").read_text() and json.loads((_bkroot / "data" / "todo.json").read_text())["items"][0]["text"] == "milk"
+      and (_bkroot / "data" / "new.json").exists() and "before-restore" in _res["safety_copy"] and (_bkroot / "out" / _res["safety_copy"]).exists()
+      and json.loads((_bkroot / "data" / "sessions.json").read_text()) == {"s": 1})
+with _tar.open(_bkroot / "out" / _res["safety_copy"]) as _t:
+    _saved_cfg = _t.extractfile("config.yaml").read().decode()
+check("restore: the safety copy really holds what was there before", "Changed" in _saved_cfg)
+def _evil(name, members):
+    path = _bkroot / "out" / name
+    with _tar.open(path, "w:gz") as t:
+        for arc, blob, kind in members:
+            info = _tar.TarInfo(arc); info.size = len(blob)
+            if kind == "link":
+                info.type = _tar.SYMTYPE; info.linkname = "/etc/passwd"; info.size = 0
+                t.addfile(info)
+            else:
+                t.addfile(info, _io.BytesIO(blob))
+    return name
+def _refuses(name):
+    before = (_bkroot / "config.yaml").read_text()
+    try:
+        _bk.restore(_BS(), name)
+        return False
+    except ValueError:
+        return (_bkroot / "config.yaml").read_text() == before
+check("restore: a file that tries to write outside the dashboard, holds a link, or is not a backup at all is refused and nothing changes",
+      _refuses(_evil("watcher-backup-20270101-000000-manual.tar.gz", [("../../evil.sh", b"x", "file")]))
+      and _refuses(_evil("watcher-backup-20270101-000001-manual.tar.gz", [("data/../../x.json", b"{}", "file")]))
+      and _refuses(_evil("watcher-backup-20270101-000002-manual.tar.gz", [("config.yaml", b"", "link")]))
+      and _refuses(_evil("watcher-backup-20270101-000003-manual.tar.gz", [("/etc/cron.d/x", b"x", "file")]))
+      and _refuses(_evil("watcher-backup-20270101-000004-manual.tar.gz", [("config.yaml", b"- just\n- a list\n", "file")]))
+      and _refuses(_evil("watcher-backup-20270101-000005-manual.tar.gz", [("data/todo.json", b"{broken", "file")]))
+      and _refuses("../../etc/passwd") and _refuses("watcher-backup-20990101-000000-manual.tar.gz")
+      and not (_bkroot.parent / "evil.sh").exists())
+(_bkroot / "out" / "watcher-backup-20270101-000009-manual.tar.gz").write_bytes(b"not a tar file at all")
+check("restore: a damaged file is refused with a plain reason", _refuses("watcher-backup-20270101-000009-manual.tar.gz"))
+_v, _ve = _bk.validate({"folder": str(_bkroot / "data" / "inside"), "time": "3am", "keep": 0}, _BS())
+check("backup settings: a folder inside the dashboard's own data, a bad time and a bad count are refused in plain words", len(_ve) == 3 and "data folder" in " ".join(_ve))
+_v2, _ve2 = _bk.validate({"folder": "~/WatcherBackups", "time": "04:30", "keep": "30", "enabled": False, "photos": True}, _BS())
+check("backup settings: good values are accepted", _ve2 == [] and _v2 == {"enabled": False, "photos": True, "folder": "~/WatcherBackups", "time": "04:30", "keep": 30})
+check("backup settings: a time typed without quotes in the file is still read as a time", _bk.options(_BS(time=195))["time"] == "03:15")
+
+# ---- keeping watch --------------------------------------------------------------------------------
+_T0 = 1_000_000.0
+def _facts(**over):
+    base = {"now": _T0 + 3600, "started": _T0, "uptime": 3600, "tv": {"window_running": True, "last_beat": _T0 + 3590, "want_window": True, "gone_since": 0, "screen_mode": "on", "restarts_today": 0},
+            "settings_problem": "", "sources": {"weather": {"age": 300, "stale": False, "error": None, "offline": False}}, "tunnel": {"enabled": False}, "cameras": {"count": 0, "down_for": 0},
+            "backup": {"enabled": True, "last_ok": True, "last_message": "", "newest_age": 3600}, "disk_free_gb": 50.0}
+    for k, v in over.items():
+        base[k] = {**base[k], **v} if isinstance(base.get(k), dict) and isinstance(v, dict) and k != "sources" else v
+    return base
+check("health: when everything works nothing is reported", _hl.find_problems(_facts()) == [])
+_keys = lambda f: [p["key"] for p in _hl.find_problems(f)]  # noqa: E731
+check("health: an open TV window whose page has gone quiet is reported, but not while the screen is off or just after a start",
+      _keys(_facts(tv={"last_beat": _T0 + 3000})) == ["tv"] and _keys(_facts(tv={"last_beat": _T0 + 3000, "screen_mode": "off"})) == []
+      and _keys(_facts(uptime=120, now=_T0 + 120, tv={"last_beat": 0})) == [] and _keys(_facts(tv={"last_beat": 0, "window_running": False, "want_window": False})) == [])
+_old = {"age": 4 * 3600, "stale": True, "error": "HTTPStatusError: 500", "offline": False}
+_off = {**_old, "offline": True, "error": "no internet connection yet (retrying)"}
+check("health: one stuck source is named; everything stuck with no connection is reported once as 'no internet'",
+      _keys(_facts(sources={"weather": _old, "news": {"age": 60, "stale": False, "error": None, "offline": False}})) == ["source-weather"]
+      and _keys(_facts(sources={"weather": _off, "news": _off, "radar": _off})) == ["internet"]
+      and _keys(_facts(sources={"nowplaying": _old, "weather": {**_old, "age": 1800}})) == [])
+check("health: a failed backup, no backup for days, a full disk, a tunnel or camera bridge that stays down, and a save that could not be applied are each reported",
+      _keys(_facts(backup={"last_ok": False, "last_message": "The backup could not be made: disk full"})) == ["backup"] and _keys(_facts(backup={"newest_age": 4 * 86400})) == ["backup"]
+      and _keys(_facts(backup={"enabled": False, "last_ok": False})) == [] and _keys(_facts(disk_free_gb=0.4)) == ["disk"]
+      and _keys(_facts(tunnel={"enabled": True, "down_for": 900})) == ["tunnel"] and _keys(_facts(tunnel={"enabled": True, "down_for": 120})) == []
+      and _keys(_facts(cameras={"count": 2, "down_for": 900})) == ["cameras"] and _keys(_facts(settings_problem="The last change could not be applied.")) == ["settings"])
+_tv = _hl.TvState(last_beat=_T0 + 100, want_window=True)
+check("watchdog: a stuck page is restarted; not while the screen is off, not when switched off, and not right after a start",
+      _hl.watchdog_action(_T0 + 3600, _T0, _tv, True, "on", True) == "relaunch" and _hl.watchdog_action(_T0 + 3600, _T0, _tv, True, "off", True) is None
+      and _hl.watchdog_action(_T0 + 3600, _T0, _tv, True, "on", False) is None and _hl.watchdog_action(_T0 + 200, _T0, _hl.TvState(), True, "on", True) is None
+      and _hl.watchdog_action(_T0 + 3600, _T0, _hl.TvState(last_beat=_T0 + 3500), True, "on", True) is None)
+_tv2 = _hl.TvState(last_beat=_T0, want_window=True, restarts=[_T0 + 3300])
+_tv3 = _hl.TvState(last_beat=_T0, want_window=True, restarts=[_T0 + 100, _T0 + 1000, _T0 + 2000])
+check("watchdog: restarts are spaced out and stop after three in a day", _hl.watchdog_action(_T0 + 3600, _T0, _tv2, True, "on", True) is None
+      and _hl.watchdog_action(_T0 + 4000, _T0, _tv2, True, "on", True) == "relaunch" and _hl.watchdog_action(_T0 + 9000, _T0, _tv3, True, "on", True) is None)
+check("watchdog: a window that should be open and is missing is opened again, but not after the family chose the desktop",
+      _hl.watchdog_action(_T0 + 3600, _T0, _hl.TvState(want_window=True, gone_since=_T0 + 3300), False, "on", True) == "launch"
+      and _hl.watchdog_action(_T0 + 3600, _T0, _hl.TvState(want_window=False, gone_since=_T0 + 3300), False, "on", True) is None
+      and _hl.watchdog_action(_T0 + 3600, _T0, _hl.TvState(want_window=None), False, "on", True) is None)
+_pr = [{"key": "tv", "text": "x"}]
+check("phone messages: a problem must last ten minutes, is sent once, and 'all clear' follows when it is fixed",
+      _hl.push_plan(_pr, {"tv": _T0}, {}, _T0 + 300) == ([], False) and _hl.push_plan(_pr, {"tv": _T0}, {}, _T0 + 700) == (_pr, False)
+      and _hl.push_plan(_pr, {"tv": _T0}, {"tv": _T0 + 700}, _T0 + 5000) == ([], False) and _hl.push_plan([], {}, {"tv": _T0 + 700}, _T0 + 6000) == ([], True)
+      and _hl.push_plan([], {}, {}, _T0) == ([], False))
+check("phone messages: the topic and server are checked", _hl.validate({"ntfy_topic": "short"}, _BS())[1] != [] and _hl.validate({"ntfy_topic": "watcher-AbC123xyz_9"}, _BS())[1] == []
+      and _hl.validate({"ntfy_topic": "", "ntfy_server": "http://insecure.example"}, _BS())[1] != [] and _hl.validate({"ntfy_server": "https://ntfy.example.org/path"}, _BS())[1] != []
+      and _hl.validate({"ntfy_server": "https://ntfy.example.org"}, _BS())[0]["ntfy_server"] == "https://ntfy.example.org")
+
 print(f"\n{sum(checks)}/{len(checks)} checks passed")
 sys.exit(0 if all(checks) else 1)

@@ -28,6 +28,7 @@
 
 <main>
   <div id="toast" class="toast hidden"></div>
+  <div id="health-banner" class="health hidden" role="status"></div>
 
   <!-- PIN -->
   <section id="pin-gate" class="card hidden">
@@ -554,6 +555,43 @@
       </div>
       <pre id="action-log" class="log hidden"></pre>
     </div>
+    <form class="card" id="backup-form">
+      <h2>Backups</h2>
+      <p class="muted">A copy of your settings, keys, to-do list, notes, messages, events, chores and packages, made every night. If a setting goes wrong or the disk is replaced, <b>Restore</b> puts a copy back.</p>
+      <p class="status" id="backup-status">Checking…</p>
+      <label class="check"><input type="checkbox" id="backup-enabled"> Make a backup every night</label>
+      <label>Time <input id="backup-time" type="time" value="03:15"></label>
+      <label>Folder <input id="backup-folder" type="text" autocomplete="off" placeholder="~/WatcherBackups"></label>
+      <p class="muted" id="backup-folder-note"></p>
+      <label>Nightly backups to keep <input id="backup-keep" type="number" min="1" max="365" value="14"></label>
+      <label class="check"><input type="checkbox" id="backup-photos"> Also copy the photos there (new ones only; nothing is ever deleted from the copy)</label>
+      <div class="row">
+        <button type="submit">Save</button>
+        <button type="button" id="backup-now">Back up now</button>
+      </div>
+      <h3>Saved backups</h3>
+      <ul class="items" id="backup-list"></ul>
+      <p class="muted">A backup file holds your keys and camera passwords. It can only be read by this computer's account; keep the folder private.</p>
+    </form>
+    <form class="card" id="health-form">
+      <h2>Keeping watch</h2>
+      <p class="muted">The dashboard checks itself every minute: the TV page, the internet data, the camera bridge, remote access and the nightly backup. Anything wrong shows as a yellow box at the top of this page.</p>
+      <p class="status" id="health-status">Checking…</p>
+      <label class="check"><input type="checkbox" id="health-watchdog"> If the TV page stops answering, close its window and open it again</label>
+      <h3>Tell my phone (optional)</h3>
+      <ol class="steps">
+        <li>Install the free <b>ntfy</b> app on your phone (App Store or Google Play).</li>
+        <li>Press <b>Make one for me</b> below, then <b>Save</b>.</li>
+        <li>In the ntfy app press <b>+</b> and type in the same topic name. Then press <b>Send a test</b> here.</li>
+      </ol>
+      <label>Topic name <input id="health-topic" type="text" autocomplete="off" placeholder="leave empty for no phone messages"></label>
+      <div class="row">
+        <button type="button" class="ghost" id="health-make">Make one for me</button>
+        <button type="submit">Save</button>
+        <button type="button" id="health-test">Send a test</button>
+      </div>
+      <p class="muted">The topic name works like a password: anyone who knows it can read the messages, so use a long random one. Messages only say what is wrong (for example "The TV page stopped answering"); they never contain names, addresses or keys.</p>
+    </form>
     <form class="card" id="tunnel-form">
       <h2>Remote access (Cloudflare Tunnel)</h2>
       <p class="muted">Open this page from anywhere at a real https address, with no port forwarding. Cloudflare does the hard part; this button does the rest.</p>

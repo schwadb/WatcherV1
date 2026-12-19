@@ -1016,7 +1016,101 @@
     ];
     $("system-info").innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
     loadTunnel();
+    loadBackup().catch((err) => { $("backup-status").textContent = err.message; });
+    loadHealth().catch((err) => { $("health-status").textContent = err.message; });
   }
+
+  // ---------- backups ----------------------------------------------------------------------------
+  function fmtSize(bytes) { return bytes > 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`; }
+  function fmtWhen(iso) { const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); }
+  const BACKUP_KIND = { nightly: "nightly", manual: "made by hand", "before-restore": "saved before a restore" };
+  let backupShown = false;
+  function renderBackup(d) {
+    const form = $("backup-form");
+    if (!backupShown || !form.classList.contains("unsaved-backup")) {  // don't type over what the person is editing
+      $("backup-enabled").checked = !!d.enabled; $("backup-time").value = d.time; $("backup-folder").value = d.folder;
+      $("backup-keep").value = d.keep; $("backup-photos").checked = !!d.photos;
+      backupShown = true;
+    }
+    const notes = [];
+    if (d.folder_note) notes.push(d.folder_note);
+    if (d.same_disk) notes.push("This folder is on the same disk as the dashboard. That protects against a mistake, not against the disk failing: for that, plug in a USB drive and use a folder on it.");
+    if (d.free_gb != null) notes.push(`${d.free_gb} GB free there.`);
+    $("backup-folder-note").textContent = notes.join(" ");
+    const newest = d.backups[0];
+    let line = !d.enabled ? "Nightly backups are off." : newest ? `Last backup: ${fmtWhen(newest.made)}.` : "No backup has been made yet; the first one is made tonight, or press Back up now.";
+    if (d.last && d.last.ok === false) line = d.last.message;
+    $("backup-status").textContent = line;
+    $("backup-status").classList.toggle("bad", !!(d.last && d.last.ok === false));
+    $("backup-list").innerHTML = d.backups.length ? d.backups.map((b) => `<li class="item backup-row"><span class="grow"><b>${esc(fmtWhen(b.made))}</b><small class="muted"> · ${esc(BACKUP_KIND[b.reason] || b.reason)} · ${esc(fmtSize(b.size))}</small></span><button type="button" class="ghost" data-restore="${esc(b.name)}" data-when="${esc(fmtWhen(b.made))}">Restore</button></li>`).join("") : '<li class="muted">None yet.</li>';
+  }
+  async function loadBackup() { renderBackup(await api("/api/backup")); }
+  $("backup-form").addEventListener("input", () => $("backup-form").classList.add("unsaved-backup"));
+  $("backup-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const d = await api("/api/backup", { method: "PUT", json: { enabled: $("backup-enabled").checked, time: $("backup-time").value, folder: $("backup-folder").value, keep: $("backup-keep").value, photos: $("backup-photos").checked } });
+      $("backup-form").classList.remove("unsaved-backup"); backupShown = false; renderBackup(d); toast("Backup settings saved");
+    } catch (err) { toast(err.message, true); }
+  });
+  $("backup-now").addEventListener("click", async () => {
+    const btn = $("backup-now"); btn.disabled = true; btn.textContent = "Backing up…";
+    try { const d = await api("/api/backup/now", { method: "POST" }); renderBackup(d); toast(d.message); }
+    catch (err) { toast(err.message, true); loadBackup().catch(() => {}); }
+    finally { btn.disabled = false; btn.textContent = "Back up now"; refreshHealthBanner(); }
+  });
+  $("backup-list").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-restore]");
+    if (!btn) return;
+    if (!(await confirmAction(`Put back the backup from ${btn.dataset.when}?\n\nSettings, keys, to-do list, notes, messages, events, chores and packages go back to how they were then. What you have now is saved first, so you can undo this.`))) return;
+    btn.disabled = true;
+    try {
+      const d = await api("/api/backup/restore", { method: "POST", json: { name: btn.dataset.restore } });
+      toast(d.message); backupShown = false; $("backup-form").classList.remove("unsaved-backup");
+      try { config = await fetch("/api/config", { cache: "no-store" }).then((r) => r.json()); } catch (err) { /* keep the old one */ }
+      await loadBackup();
+    } catch (err) { toast(err.message, true); btn.disabled = false; }
+  });
+
+  // ---------- keeping watch: what is wrong, and telling the phone -------------------------------
+  function sinceWords(ts) { const m = Math.max(1, Math.round((Date.now() / 1000 - ts) / 60)); return m < 90 ? `${m} min` : m < 36 * 60 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} days`; }
+  function renderHealthBanner(d) {
+    const box = $("health-banner");
+    const list = (d && d.problems) || [];
+    box.classList.toggle("hidden", !list.length);
+    box.innerHTML = list.length ? `<b>${list.length === 1 ? "One thing needs a look" : list.length + " things need a look"}</b><ul>${list.map((p) => `<li>${esc(p.text)}${p.since ? ` <small>(for ${esc(sinceWords(p.since))})</small>` : ""}</li>`).join("")}</ul>` : "";
+  }
+  async function refreshHealthBanner() {
+    try { renderHealthBanner(await fetch("/api/health/alerts", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null))); } catch (err) { /* the server is restarting; try again next time */ }
+  }
+  let healthShown = false;
+  async function loadHealth() {
+    const d = await api("/api/health/settings");
+    if (!healthShown || !$("health-form").classList.contains("unsaved-health")) {
+      $("health-watchdog").checked = !!d.watchdog; $("health-topic").value = d.ntfy_topic || ""; $("health-topic").dataset.suggest = d.suggested_topic; healthShown = true;
+    }
+    const tv = d.tv || {};
+    const parts = [d.problems.length ? `${d.problems.length} thing${d.problems.length === 1 ? "" : "s"} need${d.problems.length === 1 ? "s" : ""} a look (see the top of the page).` : "Everything checked is working."];
+    if (tv.last_beat_seconds != null) parts.push(`The TV page last answered ${tv.last_beat_seconds < 120 ? "just now" : Math.round(tv.last_beat_seconds / 60) + " minutes ago"}.`);
+    if (tv.last_action) parts.push(tv.last_action + ".");
+    if (d.push_error) parts.push(`The last phone message could not be sent: ${d.push_error}`);
+    $("health-status").textContent = parts.join(" ");
+    $("health-status").classList.toggle("bad", d.problems.length > 0);
+    $("health-test").disabled = !d.ntfy_topic;
+    renderHealthBanner(d);
+  }
+  $("health-form").addEventListener("input", () => $("health-form").classList.add("unsaved-health"));
+  $("health-make").addEventListener("click", () => { $("health-topic").value = $("health-topic").dataset.suggest || ""; $("health-form").classList.add("unsaved-health"); });
+  $("health-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api("/api/health/settings", { method: "PUT", json: { watchdog: $("health-watchdog").checked, ntfy_topic: $("health-topic").value.trim() } });
+      $("health-form").classList.remove("unsaved-health"); healthShown = false; toast("Saved"); await loadHealth();
+    } catch (err) { toast(err.message, true); }
+  });
+  $("health-test").addEventListener("click", async () => {
+    try { toast((await api("/api/health/test-push", { method: "POST" })).message); } catch (err) { toast(err.message, true); }
+  });
   // ---------- remote access: Cloudflare Tunnel --------------------------------------------------
   let tunnelInfo = null, tunnelPoll = null;
   async function loadTunnel() {
@@ -1131,10 +1225,15 @@
     for (const kind of ["pointerdown", "mousemove", "keydown", "touchstart", "wheel", "input"]) window.addEventListener(kind, () => { last = Date.now(); }, { passive: true, capture: true });
     setInterval(() => { if (Date.now() - last > LIMIT) location.href = "/"; }, 30000);
   }
+  // On the TV this page stands in for the dashboard, so it also tells the server "the TV's browser is alive".
+  function tvHeartbeat() {
+    const beat = () => fetch("/api/tv/heartbeat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ page: "settings" }), cache: "no-store" }).catch(() => {});
+    beat(); setInterval(beat, 60000);
+  }
 
   // ---------- boot ---------------------------------------------------------------------------
   async function boot() {
-    if (KIOSK) { document.body.classList.add("kiosk"); $("back").classList.remove("hidden"); enableKeyboard(); returnWhenIdle(); }
+    if (KIOSK) { document.body.classList.add("kiosk"); $("back").classList.remove("hidden"); enableKeyboard(); returnWhenIdle(); tvHeartbeat(); }
     await start();
   }
   async function start() {
@@ -1145,6 +1244,7 @@
     $("no-pin").classList.toggle("hidden", !!session.pin_set);
     try { config = await fetch("/api/config", { cache: "no-store" }).then((r) => r.json()); } catch (e) { config = {}; }
     showTab(location.hash.slice(1) || "photos");
+    refreshHealthBanner(); setInterval(refreshHealthBanner, 60000);
   }
   boot();
 })();

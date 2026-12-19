@@ -699,6 +699,66 @@ powered. Most TVs go to sleep by themselves a few minutes after the signal
 stops and wake when it returns; if yours doesn't, use the TV's sleep timer, or
 add a Pulse-Eight USB-CEC adapter later and the scripts will use it.
 
+### Backups (and putting one back)
+
+Every night at 3:15 the dashboard saves one small file with your settings, your
+keys and links, and the family's data: to-do list, notes, messages, events,
+chores, packages, camera passwords and the Spotify sign-in. The files go in
+`~/WatcherBackups` and the newest 14 are kept. Nothing to set up; it is on from
+the first night.
+
+**System tab → Backups** shows the saved backups and lets you:
+
+- **Back up now**: do it before trying something you might regret.
+- **Restore**: put one back. What you have now is saved first (as a backup
+  marked "saved before a restore"), so a restore can itself be undone.
+- Change the time, the number kept, and the **folder**.
+
+Two things worth doing once:
+
+1. **Use a second drive.** A folder on the same disk protects you from a
+   mistake, not from the disk dying. Plug in any USB stick, open the Files app to
+   see where it appears (on Omarchy something like
+   `/run/media/yourname/USBNAME`), and set the folder to
+   `/run/media/yourname/USBNAME/WatcherBackups`.
+2. **Turn on "Also copy the photos there"** once the folder is on that second
+   drive. Only new photos are copied each night, and nothing is ever deleted
+   from the copy, so a photo removed by accident is still there.
+
+A backup file holds your keys and camera passwords. It can only be read by your
+own account on the computer; treat the USB stick like a house key.
+
+If a backup fails (the stick was unplugged, the disk is full) the settings page
+says so in a yellow box at the top, and the dashboard tries again every hour.
+
+### Keeping watch (the dashboard checks itself)
+
+Once a minute the dashboard checks the things that tend to go wrong quietly:
+
+- the TV page (it reports in every minute; if the browser window is open but the
+  page inside has frozen, the window is closed and opened again, at most three
+  times a day),
+- every data source (weather, news, calendar and so on) that has stopped
+  updating for more than two hours,
+- the camera bridge and the remote-access tunnel, if you use them,
+- last night's backup, and free disk space.
+
+Anything wrong shows as a **yellow box at the top of the settings page**, on
+every tab, in plain words. It goes away by itself when the problem does.
+
+**To get a message on your phone instead of having to look** (free, optional):
+
+1. Install the **ntfy** app (App Store or Google Play). No account is needed.
+2. System tab → Keeping watch → **Make one for me** → **Save**.
+3. In the ntfy app press **+** and type in the same topic name.
+4. Press **Send a test**. The message should arrive within a few seconds.
+
+A problem has to last ten minutes before a message is sent, each problem is sent
+once, and you get one "OK again" message when everything is fixed. Messages
+only say what is wrong; they never contain names, addresses or keys. The topic
+name works like a password (anyone who knows it could read the messages), which
+is why the button makes a long random one.
+
 ### Spotify on the TV
 
 The dashboard can show what's playing on your Spotify account and, with one
@@ -749,6 +809,10 @@ the Music tab removes the connection.
 ## If something goes wrong
 
 - **System tab** shows what is still missing and lets you restart.
+- **A yellow box at the top of the settings page** lists anything the dashboard
+  found wrong with itself (see "Keeping watch" above).
+- **A setting went wrong and you can't tell which:** System tab → Backups →
+  **Restore** last night's backup.
 - **See what the server is doing:** `journalctl -u dashboard -f`
 - **Check every data source:** `curl http://localhost:8080/api/health` (the
   small dot in the clock panel's corner shows the same thing at a glance)

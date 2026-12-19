@@ -807,6 +807,71 @@ await tv2.waitForFunction(() => window.__sameLoad !== true, null, { timeout: 150
 check("reload: with the server not answering the TV keeps its page and waits; it reloads once the server is back", waited && (await tv2.evaluate(() => window.__sameLoad !== true && !!document.getElementById("clock-time"))));
 check("no errors on the second TV page", tv2Errors.length === 0, tv2Errors.join(" | "));
 await tv2.context().close();
+// ---- backups and keeping watch ----------------------------------------------------------------
+if (PIN) {
+  const g = await fetch(base + "/api/backup");
+  const r = await fetch(base + "/api/backup/restore", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "x" }) });
+  const h = await fetch(base + "/api/health/settings");
+  check("backups: listing, restoring and the phone-message settings need the PIN", g.status === 401 && r.status === 401 && h.status === 401, `${g.status} ${r.status} ${h.status}`);
+}
+const bk0 = await api("/api/backup");
+check("backups: on by default, into a WatcherBackups folder in the home folder", bk0.status === 200 && bk0.data.enabled === true && /WatcherBackups$/.test(bk0.data.folder_path) && bk0.data.time === "03:15", JSON.stringify(bk0.data).slice(0, 300));
+for (const b of bk0.data.backups || []) { /* left by an earlier run: harmless, the checks below count from here */ }
+const bkBad = await api("/api/backup", { method: "PUT", json: { time: "late", keep: 0, folder: "relative/folder" } });
+check("backups: a bad time, count or folder is refused with reasons", bkBad.status === 422 && bkBad.data.errors.length === 3, JSON.stringify(bkBad.data));
+const bkSet = await api("/api/backup", { method: "PUT", json: { time: "04:30", keep: 5, enabled: true, photos: false, folder: "~/WatcherBackups" } });
+check("backups: settings are saved", bkSet.status === 200 && bkSet.data.time === "04:30" && bkSet.data.keep === 5 && (await api("/api/backup")).data.time === "04:30", JSON.stringify(bkSet.data).slice(0, 200));
+await api("/api/notes", { method: "PUT", json: { text: "Check: before the backup" } });
+const bkNow = await api("/api/backup/now", { method: "POST" });
+const bkName = bkNow.data && bkNow.data.name;
+check("backups: Back up now makes a file and lists it", bkNow.status === 200 && /^watcher-backup-\d{8}-\d{6}-manual\.tar\.gz$/.test(bkName || "") && bkNow.data.backups[0].name === bkName && bkNow.data.last.ok === true, JSON.stringify(bkNow.data).slice(0, 300));
+await api("/api/notes", { method: "PUT", json: { text: "Check: changed after the backup" } });
+const bkBadName = await api("/api/backup/restore", { method: "POST", json: { name: "../../etc/passwd" } });
+const versionBeforeRestore = (await api("/api/config")).data.config_version;
+await new Promise((r) => setTimeout(r, 1100));  // backup names go by the second
+const bkRestore = await api("/api/backup/restore", { method: "POST", json: { name: bkName } });
+const noteBack = (await api("/api/notes")).data;
+check("backups: Restore puts the note back, saves what was there first, and a made-up file name is refused",
+  bkBadName.status === 422 && bkRestore.status === 200 && /before-restore/.test(bkRestore.data.safety_copy || "") && JSON.stringify(noteBack).includes("before the backup")
+  && (await api("/api/backup")).data.backups.some((b) => b.reason === "before-restore") && (await api("/api/config")).data.config_version > versionBeforeRestore,
+  JSON.stringify(bkRestore.data).slice(0, 300) + JSON.stringify(noteBack).slice(0, 120));
+const beat = await api("/api/tv/heartbeat", { method: "POST", json: { page: "home" } });
+const outsideBeat = await fetch(base + "/api/tv/heartbeat", { method: "POST", headers: { "Content-Type": "application/json", "cf-connecting-ip": "203.0.113.9", ...(PIN ? { "X-Pin": PIN } : {}) }, body: "{}" });
+const outsideCounted = outsideBeat.status === 200 ? (await outsideBeat.json()).counted : false;
+check("health: the TV's own browser is counted as alive; a visitor from outside is not", beat.status === 200 && beat.data.counted === true && outsideCounted === false, JSON.stringify(beat.data) + outsideBeat.status);
+const hOk = await api("/api/health/check", { method: "POST" });
+check("health: with everything working nothing is reported", hOk.status === 200 && hOk.data.ok === true && hOk.data.problems.length === 0, JSON.stringify(hOk.data));
+const hBad = await api("/api/health/settings", { method: "PUT", json: { ntfy_topic: "short" } });
+const hSet = await api("/api/health/settings", { method: "PUT", json: { ntfy_topic: "watcher-check-Abc123xyz", watchdog: true } });
+const hTest = await api("/api/health/test-push", { method: "POST" });
+const hGet = await api("/api/health/settings");
+check("health: a phone-message topic is checked and saved, and a test message can be sent", hBad.status === 422 && hSet.status === 200 && hTest.status === 200 && hGet.data.ntfy_topic === "watcher-check-Abc123xyz" && /^watcher-[A-Za-z0-9]{12,}$/.test(hGet.data.suggested_topic), JSON.stringify(hTest.data) + JSON.stringify(hGet.data).slice(0, 200));
+await page.setViewportSize({ width: 390, height: 844 });
+await page.goto(base + "/manage#system", { waitUntil: "load" });
+await page.waitForSelector("#backup-list [data-restore]", { timeout: 8000 }).catch(() => {});
+const bkUi = await page.evaluate(() => ({ rows: document.querySelectorAll("#backup-list [data-restore]").length, status: document.getElementById("backup-status").textContent, time: document.getElementById("backup-time").value,
+  banner: document.getElementById("health-banner").classList.contains("hidden"), wide: document.documentElement.scrollWidth > innerWidth + 1, topic: document.getElementById("health-topic").value, health: document.getElementById("health-status").textContent }));
+check("System tab: the Backups card lists the saved backups with Restore buttons, and fits a phone", bkUi.rows >= 2 && /Last backup/.test(bkUi.status) && bkUi.time === "04:30" && !bkUi.wide, JSON.stringify(bkUi));
+check("System tab: Keeping watch says all is well and no warning box is shown", bkUi.banner && /Everything checked is working/.test(bkUi.health) && bkUi.topic === "watcher-check-Abc123xyz", JSON.stringify(bkUi));
+await api("/api/backup", { method: "PUT", json: { folder: "/proc/no-such-place/backups" } });
+const bkFail = await api("/api/backup/now", { method: "POST" });
+await api("/api/health/check", { method: "POST" });
+await page.reload({ waitUntil: "load" });
+await page.waitForSelector("#health-banner:not(.hidden)", { timeout: 8000 }).catch(() => {});
+const bannerText = await page.evaluate(() => document.getElementById("health-banner").innerText);
+check("health: a backup that fails is said plainly, on the card and in a warning box at the top of the page", bkFail.status === 500 && /could not be made/.test(bkFail.data.detail || "") && /One thing needs a look/.test(bannerText) && /backup could not be made/.test(bannerText), bkFail.status + " " + bannerText);
+await api("/api/backup", { method: "PUT", json: { folder: "~/WatcherBackups", time: "03:15", keep: 14 } });
+await new Promise((r) => setTimeout(r, 1100));
+const bkAgain = await api("/api/backup/now", { method: "POST" });
+const hClear = await api("/api/health/check", { method: "POST" });
+await api("/api/health/settings", { method: "PUT", json: { ntfy_topic: "" } });
+check("health: once a backup works again the warning goes away", bkAgain.status === 200 && hClear.data.ok === true, JSON.stringify(hClear.data));
+const tvBeat = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const beatSeen = tvBeat.waitForRequest((r) => r.url().endsWith("/api/tv/heartbeat") && r.method() === "POST", { timeout: 15000 }).then(() => true).catch(() => false);
+await tvBeat.goto(base + "/", { waitUntil: "load" });
+check("TV page: it tells the server it is alive as soon as it loads", await beatSeen);
+await tvBeat.close();
+
 await browser.close();
 stub.close();
 await new Promise((r) => setTimeout(r, 300));
