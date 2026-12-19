@@ -297,6 +297,12 @@ def load_settings(config_path: str | os.PathLike | None = None, override_env: bo
     nv = (user_cfg.get("news") or {}).get("video")
     if isinstance(nv, bool):
         user_cfg["news"]["video"] = "off" if nv is False else "abc"
+    # A hand edit can leave a word where a number belongs, or a choice that does not exist. Each such
+    # value goes back to the built-in one (app/schema.py) and is named on the settings page.
+    from . import schema
+
+    user_cfg, wrong = schema.check(user_cfg, DEFAULTS, path.name)
+    errors.extend(wrong)
     merged = _merge(DEFAULTS, user_cfg)
     cfg = expand_settings(merged)
     for entry in cfg.get("countdowns") or []:

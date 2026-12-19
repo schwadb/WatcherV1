@@ -1,6 +1,6 @@
 """Family messages: short notes posted from the phone that show on the TV for a while.
 
-Pure helpers live here (tested in tools/check_parsers.py); the routes are in app/manage.py.
+Pure helpers live here (tested in tools/check_parsers.py); the routes are in app/manage/family.py.
 """
 from __future__ import annotations
 

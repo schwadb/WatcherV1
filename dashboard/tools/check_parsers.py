@@ -399,7 +399,7 @@ except ValueError:
     check("chronalert: missing AppImage refused", True)
 del _os.environ["DASHBOARD_SYSTEMCTL_FAKE"]
 
-from app.manage import short_company_name as _short
+from app.manage.lookups import short_company_name as _short
 check("stocks: company names shortened for the tile", _short("Apple Inc") == "Apple" and _short("SPDR S&P 500 ETF Trust") == "SPDR S&P 500" and _short("Alphabet Inc Class A") == "Alphabet")
 _links = news.feed_links_in_html((FX / "site.html").read_text(), "https://example.org/site.html")
 check("news: feed link discovered in a web page", _links == ["https://example.org/news.xml"])
@@ -674,13 +674,13 @@ _manage.write_config(_wc, {"cameras": {"list": [], "popup_seconds": 30}})
 _after = _pyyaml.safe_load(_wc.read_text())
 check("settings file: adding cameras and removing them again leaves a file that still reads (it used to run two lines together)", _after["cameras"]["list"] == [] and _after["markets"]["symbols"][0]["name"] == "S&P 500" and "# shown on the TV" in _wc.read_text())
 check("settings file: the previous good file is kept as config.yaml.bak", _pyyaml.safe_load((_wd / "config.yaml.bak").read_text())["cameras"]["list"][0]["name"] == "Front yard")
-_orig_put = _manage._put
-_manage._put = lambda mapping, key, value: mapping.__setitem__(key, value)  # the writer's bug, brought back on purpose
+_orig_put = _manage.settings._put
+_manage.settings._put = lambda mapping, key, value: mapping.__setitem__(key, value)  # the writer's bug, brought back on purpose
 try:
     _manage.write_config(_wc, {"cameras": {"list": [_cam], "popup_seconds": 30}})
     _manage.write_config(_wc, {"cameras": {"list": [], "popup_seconds": 45}})
 finally:
-    _manage._put = _orig_put
+    _manage.settings._put = _orig_put
 _after = _pyyaml.safe_load(_wc.read_text())
 check("settings file: a save that would not read back is written again plainly, never left damaged", _after["cameras"] == {"list": [], "popup_seconds": 45} and _after["news"]["refresh_minutes"] == 10 and _after["location"]["name"] == "Home")
 _manage.write_config(_wc, {"display": {"screen_off": "22:30", "night_mode": True}, "news": {"video": "off"}})
@@ -1453,6 +1453,38 @@ async def _scores_when_up():
 _fb4 = _aio.run(_scores_when_up())
 check("backup scores: while the usual source works the second one is never asked", "source" not in _fb4 and all("espn" in h for h in _asked) and len(_asked) == 1)
 _sco._cache.clear()
+
+# ---- hand edits of config.yaml are checked against a schema ----------------------------------------
+from app import schema as _schema  # noqa: E402
+_ex = _pyyaml.safe_load((ROOT / "config.example.yaml").read_text())
+_sc_clean, _sc_problems = _schema.check(_ex, _config.DEFAULTS)
+check("schema: the example settings file passes untouched", _sc_problems == [] and _sc_clean == _ex)
+check("schema: every rule is for a setting that exists", all((k in _config.DEFAULTS) if "." not in k else (k.split(".")[1] in _config.DEFAULTS[k.split(".")[0]]) for k in _schema.RULES))
+_hand = {"weather": {"refresh_minutes": "fast", "forecast_days": 99, "alerts": "maybe", "hourly_hours": "8"}, "calendar": {"days_ahead": [7], "week_start": "Tuesday"},
+         "display": {"night_from": "25:99", "text_size": "huge", "dim_level": 0, "screen_off": ""}, "location": {"lat": 400, "timezone": "Mars/Olympus", "name": 12345},
+         "panels": "all of them", "photos": None, "units": "kelvin", "pages": {"seconds": 5, "list": "home"}, "wether": {"units": "x"}, "future_section": {"a": 1}, "scores": {"high_schools": "Norris, Beatrice"},
+         "server": {"port": 8080, "made_up": True}}
+_hc, _hp = _schema.check(_hand, _config.DEFAULTS)
+_dw = _config.DEFAULTS["weather"]
+check("schema: a word where a number belongs, a number out of range and a made-up yes/no go back to the built-in values",
+      _hc["weather"] == {"refresh_minutes": _dw["refresh_minutes"], "forecast_days": _dw["forecast_days"], "alerts": _dw["alerts"], "hourly_hours": 8})
+check("schema: bad choices, clock times, coordinates and time zones go back too; fine values beside them are kept",
+      _hc["calendar"] == {"days_ahead": 7, "week_start": "sunday"} and _hc["display"] == {"night_from": "22:00", "text_size": "normal", "dim_level": 0, "screen_off": ""}
+      and _hc["location"] == {"lat": _config.DEFAULTS["location"]["lat"], "timezone": "America/Chicago", "name": 12345} and _hc["units"] == "imperial" and _hc["pages"]["seconds"] == 60 and _hc["pages"]["list"] == _config.DEFAULTS["pages"]["list"])
+check("schema: a section written as a sentence falls back whole; an empty section is simply empty",
+      _hc["panels"] == _config.DEFAULTS["panels"] and _hc["photos"] == {} and _hc["scores"] == {"high_schools": "Norris, Beatrice"} and _hc["server"] == {"port": 8080, "made_up": True})
+check("schema: settings it does not know are left alone, and a likely typo of a section name is pointed out",
+      _hc["future_section"] == {"a": 1} and _hc["wether"] == {"units": "x"} and sum('"wether"' in p and '"weather"' in p for p in _hp) == 1 and not any("future_section" in p for p in _hp))
+check("schema: each problem is said once, in plain words, naming the setting and what is used instead",
+      len(_hp) == 14 and any(p == 'config.yaml: weather.refresh_minutes should be a number but is text ("fast"). Using 10 instead.' for p in _hp)
+      and any("pages.seconds must be between 15 and 600 but is 5. Using 60 instead." in p for p in _hp) and any('display.night_from must be a time like "22:30"' in p for p in _hp))
+check("schema: nonsense in place of the whole file gives the built-in settings, never an error", _schema.check(["a", "b"], _config.DEFAULTS)[0] == {} and len(_schema.check("oops", _config.DEFAULTS)[1]) == 1 and _schema.check(None, _config.DEFAULTS) == ({}, []))
+_hy = Path(_tmp.mkdtemp()) / "config.yaml"
+_hy.write_text("location:\n  name: Home\n  lat: north\n  lon: -96.7\n  timezone: America/Chicago\ncalendar:\n  days_ahead: lots\nweather:\n  refresh_minutes: 0\nstocks:\n  refresh_minutes_open: soon\n")
+_hs = _config.load_settings(_hy)
+check("schema: a hand-edited file with wrong values still loads, with working values, and the settings page is told what was wrong",
+      _hs.cfg["calendar"]["days_ahead"] == 7 and _hs.cfg["location"]["lat"] == _config.DEFAULTS["location"]["lat"] and _hs.cfg["location"]["lon"] == -96.7 and _hs.cfg["weather"]["refresh_minutes"] == 10
+      and _hs.minutes("stocks", "refresh_minutes_open") == 2 and len(_hs.errors) == 4 and all(e.startswith("config.yaml: ") for e in _hs.errors))
 
 check("log: the addresses of web requests (which carry keys and private links) are not written to the log", _lg.getLogger("httpx").getEffectiveLevel() >= _lg.WARNING and _lg.getLogger("httpcore").getEffectiveLevel() >= _lg.WARNING)
 

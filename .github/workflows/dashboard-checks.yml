@@ -1,0 +1,74 @@
+# Runs the dashboard's own checks on every change, and once a week looks for
+# known security problems in the Python packages it is locked to.
+# Everything runs in sample-data mode: no keys, no outside services, no real settings.
+name: Dashboard checks
+
+on:
+  push:
+    paths: ["dashboard/**", ".github/workflows/dashboard-checks.yml"]
+  pull_request:
+    paths: ["dashboard/**"]
+  schedule:
+    - cron: "17 9 * * 1"   # Mondays, 09:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dashboard-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Run every check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install the locked Python packages
+        run: python -m pip install --require-hashes -r requirements.lock
+      - name: Install the browser used for the page checks
+        run: |
+          npm install --no-save --prefix "$RUNNER_TEMP/pw" playwright
+          echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+      - name: All checks, no PIN
+        env:
+          PYTHON: python
+          SHOTS: ${{ runner.temp }}/tv-shots
+        run: bash tools/run_checks.sh
+      - name: All checks again, with a PIN set
+        env:
+          PYTHON: python
+        run: bash tools/run_checks.sh abc12345
+      - name: Keep the TV screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tv-screenshots
+          path: ${{ runner.temp }}/tv-shots
+          if-no-files-found: ignore
+
+  audit:
+    name: Known security problems in the locked packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check requirements.lock against the public list of known problems
+        run: |
+          python -m pip install pip-audit
+          pip-audit --require-hashes --disable-pip -r dashboard/requirements.lock
