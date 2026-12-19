@@ -251,6 +251,30 @@ const calChanged = await waitForCalendar((d) => d.days[0].events.some((e) => e.t
 const evList = (await api("/api/events")).data.events;
 check("events: changing one updates the TV and the phone's list (no longer repeating)", evPut.status === 200 && calChanged.days[0].events.some((e) => e.title === "Check concert") && !calChanged.days.some((d) => d.events.some((e) => e.title === "Check recital")) && evList.some((e) => e.id === evAdd.data.id && e.title === "Check concert" && e.next === evInfo.today && e.repeat === "none"), JSON.stringify(evList));
 check("events: changing one that is gone says so", (await api("/api/events/nope", { method: "PUT", json: { title: "x", date: evInfo.today } })).status === 404);
+// ---- chore chart: people, their chores by day, today's ticks ----
+const wipeChores = async () => { for (const c of (await api("/api/chores")).data.data.chores) await api(`/api/chores/${c.id}`, { method: "DELETE" }); return api("/api/chores/people", { method: "PUT", json: { people: [] } }); };
+await wipeChores();  // anything left by a stopped run
+const chPeople = await api("/api/chores/people", { method: "PUT", json: { people: [{ name: "Check Anna", color: "#ff6b6b" }, { name: "Check Ben", color: "not a color" }] } });
+const [chAnna, chBen] = chPeople.status === 200 ? chPeople.data.data.people : [{}, {}];
+check("chores: people are saved with their colors (a bad one is swapped)", chPeople.status === 200 && chPeople.data.ok === true && chAnna.name === "Check Anna" && chAnna.color === "#ff6b6b" && /^#[0-9a-f]{6}$/.test(chBen.color || "") && chAnna.id && chBen.id && chAnna.id !== chBen.id, JSON.stringify(chPeople.data));
+const chToday = (new Date(chPeople.data.data.date + "T12:00:00").getDay() + 6) % 7;  // Monday = 0
+const chBad = [];
+for (const json of [{ title: "" }, { title: "x", who: "nobody" }, { title: "x", days: [9] }]) chBad.push(await api("/api/chores", { method: "POST", json }));
+chBad.push(await api("/api/chores/people", { method: "PUT", json: { people: [{ name: "Twin" }, { name: "twin" }] } }));
+check("chores: no name, an unknown person, a bad day, or two people with one name is refused with a reason", chBad.every((r) => r.status === 422 && r.data.detail), chBad.map((r) => r.status + " " + (r.data.detail || "")).join(" | "));
+await api("/api/chores", { method: "POST", json: { title: "Check feed the dog", who: chAnna.id, days: [0, 1, 2, 3, 4, 5, 6] } });
+await api("/api/chores", { method: "POST", json: { title: "Check another day", who: chBen.id, days: [(chToday + 1) % 7] } });
+await api("/api/chores", { method: "POST", json: { title: "Check make bed", who: chBen.id, days: [chToday] } });
+const chAdded = (await api("/api/chores", { method: "POST", json: { title: "Check tidy up", who: "", days: [] } })).data.data;
+const chId = (title) => (chAdded.chores.find((c) => c.title === title) || {}).id;
+check("chores: today's list has only the chores for today, in the order of the people; the chart has them all", chAdded.today.map((r) => r.title).join("|") === "Check feed the dog|Check make bed|Check tidy up" && chAdded.chores.length === 4 && chAdded.total === 3 && chAdded.done === 0 && chAdded.chores.find((c) => c.title === "Check feed the dog").days_words === "Every day", JSON.stringify(chAdded.today));
+const chTick = await api(`/api/chores/${chId("Check feed the dog")}/done`, { method: "POST", json: { done: true } });
+const chSeen = (await api("/api/chores")).data;
+check("chores: ticking one counts for the person, today and this week", chTick.status === 200 && chSeen.ok === true && chSeen.data.done === 1 && chSeen.data.today[0].done === true && JSON.stringify(chSeen.data.people.map((p) => [p.total, p.done, p.week])) === "[[1,1,1],[1,0,0]]", JSON.stringify(chSeen.data.people));
+const chNot = [await api(`/api/chores/${chId("Check another day")}/done`, { method: "POST", json: { done: true } }), await api("/api/chores/nope/done", { method: "POST", json: { done: true } }), await api("/api/chores/nope", { method: "PUT", json: { title: "x" } })];
+check("chores: ticking a chore for another day, or one that is gone, says so", chNot.every((r) => r.status === 404 && r.data.detail), chNot.map((r) => r.status).join(" "));
+const chMoved = await api(`/api/chores/${chId("Check make bed")}`, { method: "PUT", json: { title: "Check make the bed", who: chAnna.id, days: [] } });
+check("chores: changing one moves it to the other person", chMoved.status === 200 && JSON.stringify(chMoved.data.data.people.map((p) => [p.total, p.done])) === "[[2,1],[0,0]]" && chMoved.data.data.chores.some((c) => c.title === "Check make the bed" && c.who === chAnna.id), JSON.stringify(chMoved.data.data.people));
 // ---- markets page: snapshot, validation, search, update now ----
 const mkEnv = (await api("/api/markets")).data;
 const mkCorn = ((mkEnv.data || {}).items || []).find((i) => i.symbol === "ZC=F") || {};
@@ -403,6 +427,42 @@ page.once("dialog", (d) => d.accept());
 await page.click('#event-list .item:has-text("Check barbecue") .del');
 await page.waitForFunction(() => !document.querySelector("#event-list").textContent.includes("Check barbecue"));
 check("events tab: deleting a repeating event asks first, then removes it", !(await api("/api/events")).data.events.some((e) => e.title === "Check barbecue"));
+// chores tab on the phone: tick, add, change, delete, people
+await page.goto(base + "/manage#chores", { waitUntil: "load" });
+await page.waitForSelector("#chore-today li");
+const chTab = await page.evaluate(() => ({ heads: [...document.querySelectorAll("#chore-today h3")].map((h) => h.textContent.replace(/\s+/g, " ").trim()), rows: [...document.querySelectorAll("#chore-today li")].map((li) => li.textContent.trim() + (li.querySelector("input").checked ? " ✓" : "")), who: [...document.querySelectorAll("#chore-who option")].map((o) => o.textContent), days: document.querySelectorAll("#chore-days button.on").length, people: [...document.querySelectorAll("#people-list .name")].map((i) => i.value), list: document.querySelectorAll("#chore-list .item").length }));
+check("chores tab: today's chores are grouped by person with their ticks; the form offers everyone and all seven days", /^Check Anna 1 of 2 · 1 done this week$/.test(chTab.heads[0]) && chTab.heads[1] === "Everyone 0 of 1" && chTab.rows.join("|") === "Check feed the dog ✓|Check make the bed|Check tidy up" && chTab.who.join("|") === "Everyone|Check Anna|Check Ben" && chTab.days === 7 && chTab.people.join("|") === "Check Anna|Check Ben" && chTab.list === 4, JSON.stringify(chTab));
+await page.click('#chore-today li:has-text("Check tidy up") input');
+await page.waitForFunction(() => /Everyone 1 of 1/.test(document.querySelector("#chore-today").textContent.replace(/\s+/g, " ")));
+check("chores tab: ticking a chore on the phone saves it", (await api("/api/chores")).data.data.today.find((r) => r.title === "Check tidy up").done === true);
+await page.fill("#chore-title", "Check water plants");
+await page.selectOption("#chore-who", { label: "Check Ben" });
+for (const d of [5, 6]) await page.click(`#chore-days button[data-d="${d}"]`);
+await page.click("#chore-save");
+await page.waitForSelector('#chore-list .item:has-text("Check water plants")');
+const chRow = await page.textContent('#chore-list .item:has-text("Check water plants")');
+check("chores tab: a new chore joins the chart with its person and days, and the form clears", /Check Ben · Weekdays/.test(chRow) && (await page.inputValue("#chore-title")) === "" && (await page.locator("#chore-days button.on").count()) === 7, chRow);
+await page.click('#chore-list .item:has-text("Check water plants") .edit');
+const chEditing = { heading: await page.textContent("#chore-heading"), title: await page.inputValue("#chore-title"), who: await page.$eval("#chore-who", (el) => el.selectedOptions[0].textContent), on: await page.$$eval("#chore-days button.on", (els) => els.map((b) => b.dataset.d).join("")), cancel: await page.isVisible("#chore-cancel") };
+for (const d of [0, 1, 2, 3, 4]) await page.click(`#chore-days button[data-d="${d}"]`);
+await page.click("#chore-save");
+await page.waitForTimeout(500);
+const chNoDays = await page.textContent("#toast");
+for (const d of [5, 6]) await page.click(`#chore-days button[data-d="${d}"]`);
+await page.fill("#chore-title", "Check water the plants");
+await page.click("#chore-save");
+await page.waitForSelector('#chore-list .item:has-text("Check water the plants")');
+const chRow2 = await page.textContent('#chore-list .item:has-text("Check water the plants")');
+check("chores tab: Edit fills the form; no days picked is refused; saving changes the chore in place", chEditing.heading === "Change this chore" && chEditing.title === "Check water plants" && chEditing.who === "Check Ben" && chEditing.on === "01234" && chEditing.cancel && /at least one day/.test(chNoDays) && /Check Ben · Weekends/.test(chRow2) && (await page.locator("#chore-list .item").count()) === 5 && (await page.textContent("#chore-heading")) === "Add a chore", JSON.stringify(chEditing) + chNoDays + chRow2);
+await page.click('#chore-list .item:has-text("Check water the plants") .del');
+await page.waitForFunction(() => !document.querySelector("#chore-list").textContent.includes("Check water the plants"));
+await page.click("#people-add");
+await page.fill("#people-list .item:last-child .name", "Check Cara");
+await page.click('#people-form button[type="submit"]');
+await page.waitForFunction(() => [...document.querySelectorAll("#chore-who option")].some((o) => o.textContent === "Check Cara"));
+const chThree = (await api("/api/chores")).data.data;
+check("chores tab: a chore can be deleted, and a person added keeps the others as they were", chThree.chores.length === 4 && chThree.people.map((p) => p.name).join("|") === "Check Anna|Check Ben|Check Cara" && chThree.people[0].id === chAnna.id && chThree.people[1].id === chBen.id && /^#[0-9a-f]{6}$/.test(chThree.people[2].color) && (await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)), JSON.stringify(chThree.people));
+if (process.env.SHOT_CHORES) await page.screenshot({ path: process.env.SHOT_CHORES, fullPage: true });
 await page.goto(base + "/manage?kiosk=1#todo", { waitUntil: "load" });
 await page.waitForTimeout(800);
 await page.focus("#todo-input");
@@ -518,6 +578,8 @@ check("photos page: the photo spans the whole width", /page-photos/.test(phPage.
 await flip();
 const famPage = await tv.evaluate(() => ({ cls: document.body.className, cal: getComputedStyle(document.querySelector(".calendar")).display, todo: getComputedStyle(document.querySelector(".todo")).display, photo: document.querySelector(".photo").getBoundingClientRect().height, img: getComputedStyle(document.getElementById("photo-a")).display, banner: document.getElementById("alert-banner").getBoundingClientRect().height }));
 check("family page: calendar and to-do shown, the photo collapsed to the storm banner only", /page-family/.test(famPage.cls) && famPage.cal !== "none" && famPage.todo !== "none" && famPage.photo === 0 && famPage.img === "none" && famPage.banner > 30, JSON.stringify(famPage));
+const famChores = await tv.evaluate(() => { const box = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.height)]; }; return { has: document.body.classList.contains("has-chores"), cal: box(".calendar"), chores: box(".chores"), todo: box(".todo"), names: [...document.querySelectorAll("#chores-list .name")].map((n) => n.textContent), tally: [...document.querySelectorAll("#chores-list .tally")].map((n) => n.textContent), head: document.querySelector(".chores header").getBoundingClientRect().top - document.getElementById("alert-banner").getBoundingClientRect().bottom, first: [...document.querySelectorAll("#chores-list .chore-person:first-child li")].map((li) => li.textContent.trim() + (li.classList.contains("done") ? " ✓" : "")), count: document.getElementById("chores-count").textContent, vw: window.innerWidth }; });
+check("family page: the chore chart sits between the calendar and the to-do list, one block per person, what is left first", famChores.has && famChores.cal[1] <= famChores.chores[0] && famChores.chores[1] <= famChores.todo[0] && famChores.todo[1] <= famChores.vw && famChores.chores[1] - famChores.chores[0] > 500 && famChores.chores[2] > 600 && famChores.head >= 0 && famChores.names.join("|") === "Check Anna|Everyone" && famChores.tally.join("|") === "1 of 2|All done ✓" && famChores.first.join("|") === "Check make the bed|Check feed the dog ✓" && famChores.count === "2 of 3 done", JSON.stringify(famChores));
 await flip();
 await tv.waitForFunction(() => document.querySelectorAll("#page-scores-grid .game").length > 0, null, { timeout: 8000 }).catch(() => {});
 const spPage = await tv.evaluate(() => ({ cls: document.body.className, games: document.querySelectorAll("#page-scores-grid .game").length, meta: document.getElementById("page-scores-meta").textContent, chips: document.querySelectorAll("#page-scores-leagues button").length }));
@@ -633,6 +695,8 @@ check("message removed", gone.status === 200 && !(await api("/api/messages")).da
 const evGone = await api(`/api/events/${evAdd.data.id}`, { method: "DELETE" });
 const calAfter = await waitForCalendar((d) => !d.days.some((day) => day.events.some((e) => /^Check /.test(e.title))));
 check("events: deleting one takes it off the TV, and the legend entry goes with the last one", evGone.status === 200 && !calAfter.days.some((day) => day.events.some((e) => /^Check /.test(e.title))) && !calAfter.calendars.some((c) => c.name === "Added here"), JSON.stringify(calAfter.calendars));
+const chWiped = await wipeChores();
+check("chores: with everything removed the chart is empty again", chWiped.status === 200 && chWiped.data.data.people.length === 0 && chWiped.data.data.chores.length === 0 && chWiped.data.data.total === 0);
 // cleanup to-do + note
 for (const i of (await api("/api/todo")).data.data.items) await api(`/api/todo/${i.id}`, { method: "DELETE" });
 await api("/api/notes", { method: "PUT", json: { text: "" } });

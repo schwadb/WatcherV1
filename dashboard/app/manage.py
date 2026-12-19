@@ -34,7 +34,7 @@ from PIL import Image
 from ruamel.yaml import YAML
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
-from . import auth, events as events_mod, globe, messages, tunnel
+from . import auth, chores as chores_mod, events as events_mod, globe, messages, tunnel
 from .cache import refresh_once, scrub
 from .config import DEFAULTS, ROOT, Settings
 from .pages import page_response
@@ -348,6 +348,95 @@ async def events_delete(request: Request, event_id: str):
     await _events_store(request).update(lambda d: {"events": [e for e in (d.get("events") or []) if e.get("id") != event_id]})
     _refresh_soon(request, "calendar")
     return {"ok": True}
+
+
+# ---------------------------------------------------------------------------------------------
+# chore chart (app/chores.py): people, their chores by day, and today's ticks
+# ---------------------------------------------------------------------------------------------
+def _chores_store(request: Request) -> JsonStore:
+    return _store(request, "chores", chores_mod.EMPTY)
+
+
+def _chores_today(request: Request):
+    return datetime.now(ZoneInfo(_settings(request).timezone)).date()
+
+
+def _chores_reply(request: Request, data: dict) -> dict:
+    return _envelope("chores", chores_mod.view(data, _chores_today(request)))
+
+
+@router.get("/api/chores")
+async def chores_get(request: Request):
+    return _chores_reply(request, _chores_store(request).read())
+
+
+@router.put("/api/chores/people")
+async def chores_people(request: Request):
+    """Save the whole list of people (names and colors)."""
+    require_pin(request)
+    body = await request.json()
+
+    def save(data: dict) -> dict:
+        people, problem = chores_mod.clean_people((body or {}).get("people") if isinstance(body, dict) else None, data.get("people") or [])
+        if problem:
+            raise HTTPException(422, problem)
+        return chores_mod.without_people(data, people)
+
+    return _chores_reply(request, await _chores_store(request).update(save))
+
+
+@router.post("/api/chores")
+async def chores_add(request: Request):
+    require_pin(request)
+    body = await request.json()
+
+    def add(data: dict) -> dict:
+        chore, problem = chores_mod.clean_chore(body, data.get("people") or [])
+        if problem:
+            raise HTTPException(422, problem)
+        if len(data.get("chores") or []) >= chores_mod.MAX_CHORES:
+            raise HTTPException(422, f"The chart holds up to {chores_mod.MAX_CHORES} chores.")
+        return {**data, "chores": (data.get("chores") or []) + [{**chore, "id": chores_mod.new_id()}]}
+
+    return _chores_reply(request, await _chores_store(request).update(add))
+
+
+@router.put("/api/chores/{chore_id}")
+async def chores_change(request: Request, chore_id: str):
+    require_pin(request)
+    body = await request.json()
+
+    def change(data: dict) -> dict:
+        chore, problem = chores_mod.clean_chore(body, data.get("people") or [])
+        if problem:
+            raise HTTPException(422, problem)
+        if not any(c.get("id") == chore_id for c in data.get("chores") or []):
+            raise HTTPException(404, "That chore is no longer on the chart.")
+        return {**data, "chores": [{**chore, "id": chore_id} if c.get("id") == chore_id else c for c in data["chores"]]}
+
+    return _chores_reply(request, await _chores_store(request).update(change))
+
+
+@router.delete("/api/chores/{chore_id}")
+async def chores_delete(request: Request, chore_id: str):
+    require_pin(request)
+    return _chores_reply(request, await _chores_store(request).update(lambda d: {**d, "chores": [c for c in d.get("chores") or [] if c.get("id") != chore_id]}))
+
+
+@router.post("/api/chores/{chore_id}/done")
+async def chores_done(request: Request, chore_id: str):
+    """Tick (or untick) one of today's chores."""
+    require_pin(request)
+    body = await request.json()
+    today = _chores_today(request)
+
+    def tick(data: dict) -> dict:
+        try:
+            return chores_mod.set_done(data, chore_id, today, bool(body.get("done", True)) if isinstance(body, dict) else True)
+        except LookupError as exc:
+            raise HTTPException(404, str(exc))
+
+    return _chores_reply(request, await _chores_store(request).update(tick))
 
 
 @router.get("/api/todo")

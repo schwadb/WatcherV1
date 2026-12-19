@@ -37,6 +37,16 @@ security and operations).
   settings page shows a warning when none is set, and changes sent by other websites
   are refused either way. Remote access now needs a PIN of six or more characters.
 
+**19 December 2026: the two wanted family features are in.**
+
+- Added: an **Events** tab on the phone page. Events are kept on the dashboard and show
+  on the TV's calendar in their own color; they can repeat weekly, monthly or yearly.
+  Two-way Google Calendar is not built.
+- Added: a **Chores** tab and a "Chores today" panel on the TV's Family page: people,
+  chores by day of the week, tick-off on the phone, and a count of what each person has
+  done this week. Points and rewards are not built.
+- Fixed along the way: a calendar event with no length was shown on no day at all.
+
 Answers to the open questions: remote access is off; the TV is an LCD/LED Toshiba, so
 burn-in is not a concern; the family features wanted are chores and adding events.
 
@@ -224,8 +234,8 @@ Listed in the order I would build them. All are managed from the phone page.
 
 | Feature | Why | Size |
 |---|---|---|
-| **Add a calendar event from the phone page** (wanted) | The biggest gap against every paid board. Start with events stored on the dashboard itself, then two-way Google Calendar if you want it | M, then L |
-| **Chores and routines** (wanted) with a tick-off on the phone, a "who has done what" panel on the Family page, and optional points | The feature paid boards are built around | L |
+| **Add a calendar event from the phone page** (first part done: events kept on the dashboard) | The biggest gap against every paid board. Start with events stored on the dashboard itself, then two-way Google Calendar if you want it | M, then L |
+| **Chores and routines** (done, without points) with a tick-off on the phone, a "who has done what" panel on the Family page, and optional points | The feature paid boards are built around | L |
 | **Dinner plan for the week and a shared grocery list** (not wanted for now) | What the one detailed review says its household actually uses | M |
 | **Photos from a shared album** (Immich, or an iCloud or Google shared album) | No more uploading by hand | M |
 | **Month view on the Family page** | Reads better from across the room than a list | M |

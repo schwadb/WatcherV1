@@ -1559,7 +1559,7 @@
     const ok = (k) => {
       if (k === "weather") return cfg("panels.weather", true) !== false;
       if (k === "photos") return cfg("panels.photos", true) !== false;
-      if (k === "family") return cfg("panels.calendar", true) !== false || cfg("panels.todo", true) !== false;
+      if (k === "family") return cfg("panels.calendar", true) !== false || cfg("panels.todo", true) !== false || choresState.count > 0;
       if (k === "news") return cfg("panels.news", true) !== false;
       if (k === "markets") return Number(cfg("markets.count", 0)) > 0;
       return true;
@@ -1898,6 +1898,38 @@
   }
 
   const todoState = { items: 0, notes: false, packages: 0 };
+  // ---------- chore chart (Chores tab on the phone): one block per person on the Family page -------
+  const choresState = { count: 0 };
+  function renderChores(d) {
+    const had = choresState.count > 0;
+    choresState.count = (d.chores || []).length;
+    document.body.classList.toggle("has-chores", choresState.count > 0);
+    if (had !== choresState.count > 0 && pages.list.length > 1) {  // the Family page may have just become worth showing
+      pages.list = pageList();
+      pages.index = Math.max(0, pages.list.indexOf(pages.current));
+      drawPageDots();
+    }
+    const today = d.today || [];
+    const block = (name, color, rows, week) => {
+      const done = rows.filter((r) => r.done).length;
+      const items = rows.filter((r) => !r.done).concat(rows.filter((r) => r.done));  // what is left comes first
+      return `<div class="chore-person${done === rows.length ? " all-done" : ""}" style="--who:${escapeHTML(color)}">
+        <div class="who"><span class="name">${escapeHTML(name)}</span><span class="tally">${done === rows.length ? "All done ✓" : `${done} of ${rows.length}`}</span>${week ? `<span class="week">${week} done this week</span>` : ""}</div>
+        <div class="bar"><i style="width:${Math.round((done / rows.length) * 100)}%"></i></div>
+        <ul>${items.map((r) => `<li class="${r.done ? "done" : ""}"><span class="box"></span><span>${escapeHTML(r.title)}</span></li>`).join("")}</ul>
+      </div>`;
+    };
+    const blocks = [];
+    for (const p of d.people || []) {
+      const rows = today.filter((r) => r.who === p.id);
+      if (rows.length) blocks.push(block(p.name, p.color, rows, p.week));
+    }
+    const shared = today.filter((r) => !r.who);
+    if (shared.length) blocks.push(block((d.people || []).length ? "Everyone" : "To do today", "", shared, 0));
+    $("chores-list").innerHTML = blocks.join("") || '<div class="none">No chores today</div>';
+    $("chores-count").textContent = today.length ? `${d.done} of ${d.total} done` : "";
+    autoScroll($("chores-list"));
+  }
   function updateTodoVisibility() {
     const enabled = cfg("panels.todo", true) !== false;
     document.body.classList.toggle("has-todo", enabled && (todoState.items > 0 || todoState.notes || todoState.packages > 0));
@@ -2034,6 +2066,7 @@
     if (Number(cfg("cameras.count", 0)) > 0) startCameras();
     startWidget("photos", every("photos", 300), renderPhotos);
     startWidget("messages", 30, renderMessages, () => {});
+    startWidget("chores", 20, renderChores, () => {});
     if (cfg("panels.todo", true) !== false) {
       startWidget("todo", 30, renderTodo, () => {});
       startWidget("notes", 30, renderNotes, () => {});

@@ -264,6 +264,18 @@ and birthdays). It shows on the TV within a minute, in its own color, labeled
 to Outlook or Google, and events that come from those calendars are still
 changed in those apps.
 
+**Chore chart.** The **Chores** tab on the settings page keeps a chart for the
+family. Add the people first (at the bottom of the tab, each with a color),
+then their chores: a name, who does it (or "Everyone"), and which days of the
+week. The TV's Family page then shows "Chores today" between the calendar and
+the to-do list, one block per person, with what is left at the top and a bar
+that fills as chores are ticked. Tick a chore on the phone, in "Today's chores"
+at the top of the tab, and the TV follows within about 20 seconds. The chart
+starts fresh every morning, and each person's "done this week" count starts
+again on Monday. If you have set a PIN, each phone that ticks chores signs in
+with it once and stays signed in for 30 days. With no chores on the chart the
+panel stays off the TV.
+
 The calendar lists every day of the week ahead, empty days included. When
 the week is taller than the panel it scrolls down slowly by itself, pauses, and
 starts over. The stock tiles do the same when you add more symbols than fit.

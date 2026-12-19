@@ -15,6 +15,7 @@
 
 <nav class="tabs" id="tabs">
   <a href="#photos" data-tab="photos">Photos</a>
+  <a href="#chores" data-tab="chores">Chores</a>
   <a href="#events" data-tab="events">Events</a>
   <a href="#todo" data-tab="todo">To-do</a>
   <a href="#notes" data-tab="notes">Notes</a>
@@ -54,6 +55,33 @@
       <h2>Photos on the dashboard <span class="count" id="photo-count"></span></h2>
       <div class="grid" id="photo-grid"></div>
     </div>
+  </section>
+
+  <!-- CHORES -->
+  <section id="tab-chores" class="tab">
+    <div class="card">
+      <h2>Today's chores</h2>
+      <p class="muted" id="chore-today-note">Tick a chore when it is done. The TV's Family page shows the chart, and it starts fresh every morning.</p>
+      <div id="chore-today"></div>
+    </div>
+    <form class="card" id="chore-form">
+      <h2 id="chore-heading">Add a chore</h2>
+      <label>What <input id="chore-title" type="text" maxlength="60" placeholder="Feed the dog, empty the dishwasher…" autocomplete="off"></label>
+      <label>Who <select id="chore-who"></select></label>
+      <label>Which days</label>
+      <div class="daypick" id="chore-days"></div>
+      <div class="row end"><button type="button" class="ghost hidden" id="chore-cancel">Cancel</button><button type="submit" id="chore-save">Add chore</button></div>
+    </form>
+    <div class="card">
+      <h2>All chores</h2>
+      <div class="list" id="chore-list"></div>
+    </div>
+    <form class="card" id="people-form">
+      <h2>People</h2>
+      <p class="muted">Everyone who has chores, each with a color. A chore set to "Everyone" belongs to nobody in particular.</p>
+      <div class="list" id="people-list"></div>
+      <div class="row end"><button type="button" class="ghost" id="people-add">Add a person</button><button type="submit">Save people</button></div>
+    </form>
   </section>
 
   <!-- EVENTS -->

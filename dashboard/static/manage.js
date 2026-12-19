@@ -35,7 +35,7 @@
   async function confirmAction(text) { return window.confirm(text); }
 
   // ---------- tabs ---------------------------------------------------------------------------
-  const loaders = { photos: loadPhotos, events: loadEvents, todo: loadTodo, notes: loadNotes, packages: loadPackages, settings: loadSettings, scores: loadScores, music: loadMusic, system: loadSystem };
+  const loaders = { photos: loadPhotos, chores: loadChores, events: loadEvents, todo: loadTodo, notes: loadNotes, packages: loadPackages, settings: loadSettings, scores: loadScores, music: loadMusic, system: loadSystem };
   function showTab(name) {
     if (!loaders[name]) name = "photos";
     document.querySelectorAll(".tab").forEach((el) => el.classList.toggle("active", el.id === "tab-" + name));
@@ -95,6 +95,87 @@
   ["dragenter", "dragover"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("over"); }));
   ["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("over"); }));
   dz.addEventListener("drop", (e) => uploadFiles([...e.dataTransfer.files]));
+
+  // ---------- chore chart: people, their chores by day, and today's ticks ----------------------
+  const choreState = { data: null, editing: null, peopleDirty: false };
+  const CHORE_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const CHORE_COLORS = ["#5aa9ff", "#f5b942", "#3ecf8e", "#ff6b6b", "#b06cff", "#4dd0e1", "#ff9f5a", "#e87bd1"];
+  $("chore-days").innerHTML = CHORE_DAYS.map((d, i) => `<button type="button" class="on" data-d="${i}">${d}</button>`).join("");
+  $("chore-days").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) b.classList.toggle("on"); });
+  function personRow(p) {
+    return `<div class="item person" data-id="${esc(p.id || "")}"><input class="name" type="text" maxlength="20" placeholder="Name" value="${esc(p.name || "")}" autocomplete="off"><input class="color" type="color" value="${esc(p.color)}"><button type="button" class="del" title="Remove">✕</button></div>`;
+  }
+  function renderChores(d) {
+    choreState.data = d;
+    const people = d.people || [], today = d.today || [];
+    const groups = people.map((p) => ({ name: p.name, color: p.color, week: p.week, rows: today.filter((r) => r.who === p.id) })).filter((g) => g.rows.length);
+    const shared = today.filter((r) => !r.who);
+    if (shared.length) groups.push({ name: people.length ? "Everyone" : "", color: "", week: 0, rows: shared });
+    $("chore-today").innerHTML = groups.map((g) => `
+      ${g.name ? `<h3 class="chore-who" style="color:${esc(g.color || "inherit")}">${esc(g.name)} <small>${g.rows.filter((r) => r.done).length} of ${g.rows.length}${g.week ? ` · ${g.week} done this week` : ""}</small></h3>` : ""}
+      <ul class="todo">${g.rows.map((r) => `<li class="${r.done ? "done" : ""}" data-id="${esc(r.id)}"><input type="checkbox" ${r.done ? "checked" : ""}><span class="text">${esc(r.title)}</span><span></span></li>`).join("")}</ul>`).join("")
+      || `<p class="muted">${(d.chores || []).length ? "No chores today." : "No chores yet. Add the people at the bottom of this page, then their chores."}</p>`;
+    $("chore-list").innerHTML = (d.chores || []).map((c) => {
+      const who = people.find((p) => p.id === c.who);
+      return `<div class="item msg" data-id="${esc(c.id)}"><span><b>${esc(c.title)}</b><small><i class="dot" style="background:${esc(who ? who.color : "transparent")}"></i>${esc(who ? who.name : "Everyone")} · ${esc(c.days_words)}</small></span><span class="acts"><button type="button" class="ghost edit">Edit</button><button type="button" class="del" title="Delete">✕</button></span></div>`;
+    }).join("") || '<p class="muted">Nothing on the chart yet.</p>';
+    const picked = $("chore-who").value;
+    $("chore-who").innerHTML = '<option value="">Everyone</option>' + people.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
+    if ([...$("chore-who").options].some((o) => o.value === picked)) $("chore-who").value = picked;
+    if (!choreState.peopleDirty) $("people-list").innerHTML = people.map(personRow).join("") || '<p class="muted">Nobody yet.</p>';
+  }
+  async function loadChores() { renderChores((await api("/api/chores")).data); }
+  function choreForm(c) {  // fill the form to change a chore, or clear it (c = null)
+    choreState.editing = c ? c.id : null;
+    $("chore-title").value = c ? c.title : "";
+    if (c) $("chore-who").value = c.who;
+    $("chore-days").querySelectorAll("button").forEach((b) => b.classList.toggle("on", !c || !c.days.length || c.days.includes(Number(b.dataset.d))));
+    $("chore-heading").textContent = c ? "Change this chore" : "Add a chore";
+    $("chore-save").textContent = c ? "Save changes" : "Add chore";
+    $("chore-cancel").classList.toggle("hidden", !c);
+    if (c) $("chore-form").scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+  $("chore-today").addEventListener("change", async (e) => {
+    const li = e.target.closest("li[data-id]"); if (!li) return;
+    try { renderChores((await api(`/api/chores/${encodeURIComponent(li.dataset.id)}/done`, { method: "POST", json: { done: e.target.checked } })).data); }
+    catch (err) { toast(err.message, true); loadChores().catch(() => {}); }
+  });
+  $("chore-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const days = [...$("chore-days").querySelectorAll("button.on")].map((b) => Number(b.dataset.d));
+    if (!days.length) { toast("Pick at least one day.", true); return; }
+    const body = { title: $("chore-title").value, who: $("chore-who").value, days };
+    try {
+      const r = choreState.editing ? await api(`/api/chores/${encodeURIComponent(choreState.editing)}`, { method: "PUT", json: body }) : await api("/api/chores", { method: "POST", json: body });
+      toast(choreState.editing ? "Saved." : "Added.");
+      choreForm(null);
+      renderChores(r.data);
+    } catch (err) { toast(err.message, true); }
+  });
+  $("chore-cancel").addEventListener("click", () => choreForm(null));
+  $("chore-list").addEventListener("click", async (e) => {
+    const row = e.target.closest(".item"); if (!row) return;
+    const c = ((choreState.data || {}).chores || []).find((x) => x.id === row.dataset.id); if (!c) return;
+    if (e.target.closest(".edit")) { choreForm(c); return; }
+    if (!e.target.closest(".del")) return;
+    try { const r = await api(`/api/chores/${encodeURIComponent(c.id)}`, { method: "DELETE" }); if (choreState.editing === c.id) choreForm(null); renderChores(r.data); } catch (err) { toast(err.message, true); }
+  });
+  $("people-add").addEventListener("click", () => {
+    const list = $("people-list");
+    if (!list.querySelector(".item")) list.innerHTML = "";
+    list.insertAdjacentHTML("beforeend", personRow({ color: CHORE_COLORS[list.querySelectorAll(".item").length % CHORE_COLORS.length] }));
+    choreState.peopleDirty = true;
+    list.lastElementChild.querySelector(".name").focus();
+  });
+  $("people-list").addEventListener("input", () => { choreState.peopleDirty = true; });
+  $("people-list").addEventListener("click", (e) => { const b = e.target.closest(".del"); if (b) { b.closest(".item").remove(); choreState.peopleDirty = true; } });
+  $("people-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const people = [...$("people-list").querySelectorAll(".item")].map((row) => ({ id: row.dataset.id, name: row.querySelector(".name").value, color: row.querySelector(".color").value }));
+    const leaving = ((choreState.data || {}).people || []).filter((p) => !people.some((x) => x.id === p.id) && ((choreState.data || {}).chores || []).some((c) => c.who === p.id));
+    if (leaving.length && !(await confirmAction(`Remove ${leaving.map((p) => p.name).join(" and ")}? Their chores stay on the chart for everyone.`))) return;
+    try { const r = await api("/api/chores/people", { method: "PUT", json: { people } }); choreState.peopleDirty = false; toast("People saved."); renderChores(r.data); } catch (err) { toast(err.message, true); }
+  });
 
   // ---------- events added here (shown with the published calendars) --------------------------
   const eventsState = { list: [], editing: null };

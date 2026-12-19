@@ -734,5 +734,51 @@ _zero = datetime(2026, 12, 20, 0, 0, tzinfo=_ZI(settings.timezone))
 _zdays = calendar.group_by_day([{"title": "Midnight", "start": _zero.isoformat(), "end": _zero.isoformat(), "all_day": False, "date": "2026-12-20", "_sort": (_zero, 1)}], settings, _now.astimezone(_ZI(settings.timezone)))
 check("calendar: an event with no length (it used to be shown on no day) is filed under its day", [d["date"] for d in _zdays if d["events"]] == ["2026-12-20"])
 
+# ---- chore chart -------------------------------------------------------------------------------------
+from app import chores as _ch  # noqa: E402
+
+_ppl, _why = _ch.clean_people([{"name": "  Anna   Lee ", "color": "#FF6B6B"}, {"name": ""}, {"name": "Ben", "color": "red"}, "junk"], [])
+check("chores: people are tidied (spaces, colour), empty rows dropped, a bad colour swapped for one from the set",
+      _why is None and [(p["name"], p["color"]) for p in _ppl] == [("Anna Lee", "#ff6b6b"), ("Ben", _ch.COLORS[1])] and len({p["id"] for p in _ppl}) == 2 and all(len(p["id"]) == 8 for p in _ppl))
+_again, _ = _ch.clean_people([{"id": _ppl[1]["id"], "name": "Benny", "color": "#123456"}, {"id": "made-up", "name": "Cara"}, {"id": _ppl[1]["id"], "name": "Twin"}], _ppl)
+check("chores: a renamed person keeps their id; an unknown or repeated id gets a new one", _again[0]["id"] == _ppl[1]["id"] and _again[0]["name"] == "Benny" and _again[1]["id"] != "made-up" and _again[2]["id"] != _ppl[1]["id"])
+check("chores: two people with the same name, too many people, or nonsense is refused with a reason",
+      _ch.clean_people([{"name": "Ann"}, {"name": "ann"}], [])[1] and _ch.clean_people([{"name": f"P{i}"} for i in range(13)], [])[1] and _ch.clean_people("x", [])[1] and _ch.clean_people([], []) == ([], None))
+_a, _b = _ppl[0]["id"], _ppl[1]["id"]
+_c1, _why = _ch.clean_chore({"title": "  Feed   the dog ", "who": _a, "days": [4, 0, 0, 2]}, _ppl)
+check("chores: a chore is tidied, its days sorted without repeats", _why is None and _c1 == {"title": "Feed the dog", "who": _a, "days": [0, 2, 4]})
+check("chores: all seven days, or none picked, means every day; no person means everyone",
+      _ch.clean_chore({"title": "x", "days": [0, 1, 2, 3, 4, 5, 6]}, _ppl)[0] == {"title": "x", "who": "", "days": []} and _ch.clean_chore({"title": "x"}, _ppl)[0]["days"] == [])
+_badc = [{"title": ""}, {"title": "x", "who": "nobody"}, {"title": "x", "days": [7]}, {"title": "x", "days": ["Mon"]}, {"title": "x", "days": [True]}, {"title": "x", "days": "1"}, "nonsense"]
+check("chores: no name, an unknown person, or a bad day is refused with a reason", all(_ch.clean_chore(b, _ppl)[0] is None and _ch.clean_chore(b, _ppl)[1] for b in _badc))
+check("chores: the days are said in words", [_ch.days_words({"days": d}) for d in ([], [0, 1, 2, 3, 4], [5, 6], [0, 3])] == ["Every day", "Weekdays", "Weekends", "Mon, Thu"])
+_sat, _fri, _mon = _d("2026-12-19"), _d("2026-12-18"), _d("2026-12-14")
+check("chores: a chore is due only on its days", _ch.due({"days": [5]}, _sat) and not _ch.due({"days": [5]}, _fri) and _ch.due({"days": []}, _fri) and _ch.week_start(_sat) == _mon and _ch.week_start(_mon) == _mon)
+_chart = {"people": _ppl, "done": {}, "chores": [{"id": "dog", "title": "Feed the dog", "who": _a, "days": []}, {"id": "bins", "title": "Bins out", "who": _b, "days": [4]},
+                                               {"id": "bed", "title": "Make bed", "who": _b, "days": []}, {"id": "tidy", "title": "Tidy up", "who": "", "days": [5, 6]}]}
+_chart = _ch.set_done(_chart, "bins", _fri, True)
+_chart = _ch.set_done(_chart, "bed", _fri, True)
+_chart = _ch.set_done(_chart, "dog", _sat, True)
+_chart = _ch.set_done(_chart, "bed", _sat, True)
+_chart = _ch.set_done(_chart, "bed", _sat, False)
+_v = _ch.view(_chart, _sat)
+check("chores: today's list has only what is due, in the order of the people, with its ticks", [(r["id"], r["done"]) for r in _v["today"]] == [("dog", True), ("bed", False), ("tidy", False)] and (_v["total"], _v["done"], _v["date"]) == (3, 1, "2026-12-19"))
+check("chores: each person gets today's count and a tally for the week", [(p["name"], p["total"], p["done"], p["week"]) for p in _v["people"]] == [("Anna Lee", 1, 1, 1), ("Ben", 1, 0, 2)])
+check("chores: the chart starts fresh the next morning, and a new week starts the tally again", all(not r["done"] for r in _ch.view(_chart, _d("2026-12-20"))["today"]) and [p["week"] for p in _ch.view(_chart, _d("2026-12-21"))["people"]] == [0, 0])
+def _fails(fn):
+    try:
+        fn()
+    except LookupError as exc:
+        return str(exc)
+    return ""
+check("chores: ticking a chore that is gone, or not for today, says why", "no longer" in _fails(lambda: _ch.set_done(_chart, "nope", _sat, True)) and "not for today" in _fails(lambda: _ch.set_done(_chart, "bins", _sat, True)))
+_less = {**_chart, "chores": [c for c in _chart["chores"] if c["id"] != "bins"]}
+check("chores: deleting a chore keeps the ticks already earned this week", [p["week"] for p in _ch.view(_less, _sat)["people"]] == [1, 2])
+_gone = _ch.without_people(_chart, [_ppl[0]])
+check("chores: when someone leaves the list their chores become everyone's", [c["who"] for c in _gone["chores"]] == [_a, "", "", ""] and [r["who"] for r in _ch.view(_gone, _sat)["today"]] == [_a, "", ""])
+_old = _ch.set_done({**_chart, "done": {**_chart["done"], "2026-10-01": {"dog": {"who": _a}}}}, "dog", _sat, True)
+check("chores: ticks older than five weeks are forgotten, and an unticked day leaves nothing behind", "2026-10-01" not in _old["done"] and "2026-12-18" in _old["done"] and _ch.set_done(_ch.set_done({**_chart, "done": {}}, "dog", _sat, True), "dog", _sat, False)["done"] == {})
+check("chores: a damaged file (wrong shapes) still gives an empty chart", _ch.view({"people": ["x", {}], "chores": [None, {"title": "no id"}], "done": None}, _sat)["total"] == 0)
+
 print(f"\n{sum(checks)}/{len(checks)} checks passed")
 sys.exit(0 if all(checks) else 1)
