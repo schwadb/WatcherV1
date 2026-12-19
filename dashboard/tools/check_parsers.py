@@ -548,5 +548,155 @@ try:
 except ValueError as exc:
     check("globe: start refused before the app is installed", "not installed" in str(exc))
 
+# ---- sign-in, lockout and what may be stored as a key -----------------------------------------
+import asyncio as _aio2, os as _os2, tempfile as _tmp2  # noqa: E402
+from app import auth as _auth, cache as _cachemod, chronalert as _chron, config as _config, manage as _manage  # noqa: E402
+
+_clock = [1000.0]
+_lim = _auth.Limiter(now=lambda: _clock[0])
+for _ in range(4):
+    _lim.failed("in:phone")
+check("lockout: four wrong PINs cost nothing", _lim.wait("in:phone") == 0)
+_lim.failed("in:phone")
+check("lockout: the fifth wrong PIN starts a 30-second wait for that visitor only", _lim.wait("in:phone") == 30 and _lim.wait("in:tv") == 0)
+_clock[0] += 31
+_lim.failed("in:phone")
+check("lockout: each further wrong PIN doubles the wait", _lim.wait("in:phone") == 60)
+for _ in range(20):
+    _clock[0] += 3600; _lim.failed("in:phone")
+check("lockout: the wait never grows past 15 minutes", _lim.wait("in:phone") == 15 * 60)
+_clock[0] += 3600
+_lim.succeeded("in:phone"); _lim.failed("in:phone")
+check("lockout: the right PIN wipes the count", _lim.wait("in:phone") == 0)
+_lim2 = _auth.Limiter(now=lambda: _clock[0])
+for _i in range(19):
+    _lim2.failed(f"out:10.0.0.{_i}")
+check("lockout: nineteen wrong PINs from different visitors do not stop anyone else", _lim2.wait("in:phone") == 0)
+_lim2.failed("out:10.0.0.99")
+check("lockout: the twentieth pauses PIN entry for everyone for 15 minutes", _lim2.wait("in:phone") == 15 * 60)
+_clock[0] += 15 * 60 + 1
+check("lockout: and then it opens again", _lim2.wait("in:phone") == 0)
+
+_sd = Path(_tmp2.mkdtemp())
+_sess = _auth.Sessions(_sd / "sessions.json", "hunter22")
+_tok = _sess.new()
+_saved = (_sd / "sessions.json").read_text()
+check("sign-in: a token is long and random, and neither it nor the PIN is written to disk", len(_tok) >= 40 and _sess.valid(_tok) and not _sess.valid(_tok + "x") and not _sess.valid("") and _tok not in _saved and "hunter22" not in _saved)
+check("sign-in: the sessions file is private to this account", ((_sd / "sessions.json").stat().st_mode & 0o777) == 0o600)
+check("sign-in: a restart keeps people signed in", _auth.Sessions(_sd / "sessions.json", "hunter22").valid(_tok))
+check("sign-in: a different PIN in .env signs everyone out", not _auth.Sessions(_sd / "sessions.json", "other-pin").valid(_tok))
+_sess.set_pin("hunter22")
+_still = _sess.valid(_tok)
+_sess.set_pin("new-pin-9")
+check("sign-in: saving settings keeps sessions; changing the PIN ends them", _still and not _sess.valid(_tok))
+_sess.tokens[_auth._hash("old")] = 1.0
+check("sign-in: an expired token is refused", not _sess.valid("old"))
+check("sign-in: with no PIN there are no sessions", not _auth.Sessions(None, "").valid(_tok))
+check("sign-in: PINs with accents are compared without an error", _auth.same("pié", "pié") and not _auth.same("pié", "pie"))
+
+_h = lambda **kw: {k.replace("_", "-"): v for k, v in kw.items()}  # noqa: E731
+check("cross-site: reading is always allowed", not _auth.cross_site("GET", _h(origin="https://evil.example", host="board.local:8080")))
+check("cross-site: a change from our own page is allowed (same address, with or without a port)", not _auth.cross_site("POST", _h(origin="http://192.168.1.20:8080", host="192.168.1.20:8080")) and not _auth.cross_site("PUT", _h(origin="https://board.example.com", host="board.example.com")))
+check("cross-site: a change from another website is refused", _auth.cross_site("POST", _h(origin="https://evil.example", host="192.168.1.20:8080")) and _auth.cross_site("POST", _h(origin="null", host="localhost:8080")) and _auth.cross_site("DELETE", _h(sec_fetch_site="cross-site", host="localhost:8080")))
+check("cross-site: a script on this computer (no browser headers) is allowed", not _auth.cross_site("POST", _h(host="127.0.0.1:8080")))
+check("cross-site: behind a proxy, the public name counts as our own address", not _auth.cross_site("POST", _h(origin="https://board.example.com", host="localhost:8080"), "board.example.com") and not _auth.cross_site("POST", _h(origin="https://board.example.com", host="localhost:8080", x_forwarded_host="board.example.com")) and _auth.cross_site("POST", _h(origin="https://evil.example", host="localhost:8080"), "board.example.com"))
+
+_leaky = "Client error '404 Not Found' for url 'https://finnhub.io/api/v1/quote?symbol=DE&token=SECRETKEY123'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/404"
+_clean = _cachemod.scrub(_leaky)
+check("errors: web addresses are cut down to the site name, so keys and private links never show", "SECRETKEY123" not in _clean and "token" not in _clean and "https://finnhub.io/…" in _clean and "404 Not Found" in _clean)
+check("errors: a sign-in inside an address is removed too", _cachemod.scrub("failed: https://user:pw@outlook.office365.com/owa/calendar/abc/def/calendar.ics") == "failed: https://outlook.office365.com/…")
+_sc = _cachemod.SourceCache("calendar", lambda: 600.0)
+_sc.fail(RuntimeError(_leaky))
+check("errors: what a failed source reports is scrubbed", "SECRETKEY123" not in (_sc.error or "") and "finnhub.io" in _sc.error)
+
+_sp = _manage.secret_problem
+check("keys: ordinary keys, links and PINs are accepted", all(_sp(k, v) is None for k, v in [("FINNHUB_API_KEY", "c1a2b3d4e5"), ("OUTLOOK_ICS_URL", "https://outlook.office365.com/owa/calendar/a@b.com/x1/calendar.ics"), ("DASHBOARD_PIN", "1234"), ("DASHBOARD_PIN", "Blue-Heron_42!"), ("CLOUDFLARE_TUNNEL_TOKEN", "eyJhIjoiYWJjIiwidCI6ImRlZiJ9==")]))
+check("keys: a line break of either kind is refused (it would add a line to the secrets file)", all(_sp("FINNHUB_API_KEY", v) for v in ["abc\nEVIL=1", "abc\rEVIL=1", "abc\x00d", "abc\x0bEVIL=1"]))
+check("keys: values the file would cut short or change are refused", all(_sp("DASHBOARD_PIN", v) for v in ["fam pin", "pin#1", "'1234'", '"1234"', "12\\34", "a${HOME}b", "pin`x`"]))
+check("keys: a PIN needs 4 characters, or 6 once remote access is set up", _sp("DASHBOARD_PIN", "123") and _sp("DASHBOARD_PIN", "12345", remote_access=True) and _sp("DASHBOARD_PIN", "123456", remote_access=True) is None and _sp("DASHBOARD_PIN", "piñata") is not None)
+
+_os2.environ.update(CHK_CAL_URL="https://example.com/private.ics", CHK_TUNNEL_TOKEN="tok-secret", DASHBOARD_PIN_CHK="pin-secret")
+_ex = _config.expand_settings({"countdowns": [{"title": "${CHK_TUNNEL_TOKEN} ${CHK_CAL_URL} ${DASHBOARD_PIN_CHK}"}], "photos": {"folder": "${HOME}/Pictures"},
+                               "calendars": [{"name": "A", "url": "${CHK_CAL_URL}"}, {"name": "B", "url": "${CHK_TUNNEL_TOKEN}"}, {"name": "C", "url": "${DASHBOARD_PIN_CHK}"}]})
+check("settings: ${NAME} only fills in calendar links; elsewhere it stays as typed", _ex["countdowns"][0]["title"] == "${CHK_TUNNEL_TOKEN} ${CHK_CAL_URL} ${DASHBOARD_PIN_CHK}" and _ex["calendars"][0]["url"] == "https://example.com/private.ics")
+check("settings: a calendar link can never pull in a PIN, token or key", _ex["calendars"][1]["url"] == "${CHK_TUNNEL_TOKEN}" and _ex["calendars"][2]["url"] == "${DASHBOARD_PIN_CHK}")
+_os2.environ.update(SHOPPING_CAL="https://example.com/shop.ics", SPOTIFY_CLIENT_ID="abc123")
+_ex2 = _config.expand_settings({"calendars": [{"url": "${SHOPPING_CAL}"}, {"url": "${SPOTIFY_CLIENT_ID}"}, {"url": "${FINNHUB_API_KEY}x"}]})
+check("settings: a calendar name that merely contains those letters (SHOPPING) is fine", _ex2["calendars"][0]["url"] == "https://example.com/shop.ics" and _ex2["calendars"][1]["url"] == "${SPOTIFY_CLIENT_ID}" and _ex2["calendars"][2]["url"] == "${FINNHUB_API_KEY}x")
+check("settings: ${HOME} still works in a folder name", _ex["photos"]["folder"] == _os2.environ.get("HOME", "") + "/Pictures")
+
+_ch = Path(_tmp2.mkdtemp())
+(_ch / "Applications").mkdir(); (_ch / "Applications/ChronAlert-1.2.AppImage").write_text("#!/bin/sh\n"); (_ch / "Applications/notes.txt").write_text("x")
+(_ch / "ChronAlert-evil.AppImage.jpg").write_text("x")
+_outside = Path(_tmp2.mkdtemp()) / "ChronAlert-1.2.AppImage"; _outside.write_text("#!/bin/sh\n")
+def _refused(path) -> str:
+    try:
+        _chron.install(str(path), _ch); return ""
+    except ValueError as exc:
+        return str(exc)
+check("chronalert: any other file is refused before anything is installed", "not the ChronAlert app" in _refused(_ch / "Applications/notes.txt") and "not the ChronAlert app" in _refused(_ch / "ChronAlert-evil.AppImage.jpg") and not _chron.service_path(_ch).exists())
+check("chronalert: the app must be inside the home folder", "inside your home folder" in _refused(_outside))
+
+async def _fake_dns(host, port):
+    table = {"news.example.com": ["93.184.216.34"], "router.home": ["192.168.1.1"], "mixed.example": ["93.184.216.34", "10.0.0.5"], "v6.local": ["fe80::1%eth0"]}
+    if host not in table:
+        raise OSError("unknown host")
+    return [(2, 1, 6, "", (ip, 0)) for ip in table[host]]
+_oti = lambda u: _aio2.run(news.on_the_internet(u, _fake_dns))  # noqa: E731
+check("feed finder: public websites are allowed", _oti("https://news.example.com/rss"))
+check("feed finder: this computer, the router and other home devices are not", not any(_oti(u) for u in ["http://router.home/", "http://mixed.example/feed", "http://v6.local/", "http://nowhere.invalid/", "file:///etc/passwd", "ftp://news.example.com/"]))
+check("feed finder: number addresses are judged the same way", not _aio2.run(news.on_the_internet("http://127.0.0.1:8080/api/notes")) and not _aio2.run(news.on_the_internet("http://169.254.169.254/latest")) and not _aio2.run(news.on_the_internet("http://[::1]/")))
+
+_st = Path(_tmp2.mkdtemp()) / "notes.json"
+from app.store import JsonStore as _JS  # noqa: E402
+_JS(_st, {}).write({"text": "hello"})
+check("stored notes, messages and sign-ins are private to this account", (_st.stat().st_mode & 0o777) == 0o600)
+
+# ---- the settings file survives saves and damage ------------------------------------------------
+import yaml as _pyyaml  # noqa: E402
+_wd = Path(_tmp2.mkdtemp()); _wc = _wd / "config.yaml"
+_wc.write_text("""location:
+  name: "Home"   # shown on the TV
+cameras:                      # the bridge
+  list:     []                # e.g. one
+                              #      two
+  popup_seconds: 30           # how long
+
+markets:
+  symbols:
+    - {symbol: "^GSPC", name: "S&P 500"}
+news:
+  refresh_minutes: 10
+""")
+_cam = {"name": "Front yard", "kind": "battery", "uid": "95270000ABCDEFGH", "username": "admin", "popup": False}
+_manage.write_config(_wc, {"cameras": {"list": [_cam], "popup_seconds": 30}})
+_manage.write_config(_wc, {"cameras": {"list": [], "popup_seconds": 30}})
+_after = _pyyaml.safe_load(_wc.read_text())
+check("settings file: adding cameras and removing them again leaves a file that still reads (it used to run two lines together)", _after["cameras"]["list"] == [] and _after["markets"]["symbols"][0]["name"] == "S&P 500" and "# shown on the TV" in _wc.read_text())
+check("settings file: the previous good file is kept as config.yaml.bak", _pyyaml.safe_load((_wd / "config.yaml.bak").read_text())["cameras"]["list"][0]["name"] == "Front yard")
+_orig_put = _manage._put
+_manage._put = lambda mapping, key, value: mapping.__setitem__(key, value)  # the writer's bug, brought back on purpose
+try:
+    _manage.write_config(_wc, {"cameras": {"list": [_cam], "popup_seconds": 30}})
+    _manage.write_config(_wc, {"cameras": {"list": [], "popup_seconds": 45}})
+finally:
+    _manage._put = _orig_put
+_after = _pyyaml.safe_load(_wc.read_text())
+check("settings file: a save that would not read back is written again plainly, never left damaged", _after["cameras"] == {"list": [], "popup_seconds": 45} and _after["news"]["refresh_minutes"] == 10 and _after["location"]["name"] == "Home")
+_manage.write_config(_wc, {"display": {"screen_off": "22:30", "night_mode": True}, "news": {"video": "off"}})
+_after = _pyyaml.safe_load(_wc.read_text())
+check("settings file: clock times and the word 'off' still come back as text", _after["display"]["screen_off"] == "22:30" and _after["news"]["video"] == "off" and _after["news"]["refresh_minutes"] == 10)
+_wc.write_text("markets: symbols:\n  - x\n")
+_dmg = _config.load_settings(_wc)
+check("settings file: a damaged file does not stop the dashboard; the last good copy is used and the problem is reported", _dmg.cfg["location"]["name"] == "Home" and any("can't be read" in e and "last good copy" in e for e in _dmg.errors))
+_manage.write_config(_wc, {"location": {"name": "Farm"}})
+check("settings file: saving from the settings page replaces a damaged file", _pyyaml.safe_load(_wc.read_text())["location"]["name"] == "Farm" and _config.load_settings(_wc).errors == [])
+(_wd / "config.yaml.bak").unlink(); _wc.write_text("location: [unclosed\n")
+_dmg = _config.load_settings(_wc)
+check("settings file: with no good copy either, the built-in settings are used", _dmg.cfg["server"]["port"] == 8080 and any("built-in settings" in e for e in _dmg.errors))
+_wc.write_text("photos:\n  # folder: photos\nweather:\nlocation:\n  name: Barn\n")
+_nul = _config.load_settings(_wc)
+check("settings file: a section with every line commented out keeps its built-in values", _nul.cfg["photos"]["seconds_per_photo"] == 20 and _nul.cfg["weather"]["refresh_minutes"] and _nul.cfg["location"]["name"] == "Barn")
+
 print(f"\n{sum(checks)}/{len(checks)} checks passed")
 sys.exit(0 if all(checks) else 1)

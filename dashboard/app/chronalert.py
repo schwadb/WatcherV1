@@ -6,6 +6,7 @@ so it never opens its own window).
 """
 from __future__ import annotations
 
+import fnmatch
 import os
 from pathlib import Path
 
@@ -46,6 +47,12 @@ def install(app_path: str, h: Path | None = None) -> str:
     path = Path(app_path).expanduser()
     if not path.is_file():
         raise ValueError(f"{app_path} does not exist")
+    # The computer will run this file at every start, so it has to be the ChronAlert download and nothing else.
+    path = path.resolve()
+    if not fnmatch.fnmatch(path.name.lower(), "chronalert*.appimage"):
+        raise ValueError("That is not the ChronAlert app. Choose the file whose name starts with ChronAlert and ends with .AppImage.")
+    if home(h).resolve() not in path.parents:
+        raise ValueError("Keep the ChronAlert AppImage inside your home folder (for example ~/Applications).")
     if not os.access(path, os.X_OK):
         try:
             path.chmod(path.stat().st_mode | 0o111)

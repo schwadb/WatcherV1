@@ -6,7 +6,9 @@ Mutating routes require the PIN when DASHBOARD_PIN is set in .env.
 from __future__ import annotations
 
 import asyncio
+import html
 import json
+import math
 from functools import partial
 import io
 import logging
@@ -32,8 +34,8 @@ from PIL import Image
 from ruamel.yaml import YAML
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
-from . import globe, messages, tunnel
-from .cache import refresh_once
+from . import auth, globe, messages, tunnel
+from .cache import refresh_once, scrub
 from .config import DEFAULTS, ROOT, Settings
 from .pages import page_response
 from .screen import close_dashboard, dashboard_window_running, launch_dashboard, run_screen, set_autostart
@@ -56,6 +58,7 @@ router = APIRouter()
 STATIC_DIR = ROOT / "static"
 SECRET_KEYS = ("FINNHUB_API_KEY", "OUTLOOK_ICS_URL", "FAMILY_ICS_URL", "DASHBOARD_PIN", "SPOTIFY_CLIENT_ID", "TRACK17_API_KEY", "CLOUDFLARE_TUNNEL_TOKEN")
 UPLOAD_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
+MAX_UPLOAD_FILES = 100
 _HHMM = re.compile(r"^([01]?\d|2[0-3]):[0-5]\d$")
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 _SYMBOL = re.compile(r"^[A-Z0-9.\-]{1,10}$")
@@ -86,15 +89,27 @@ def _settings(request: Request) -> Settings:
     return request.app.state.settings
 
 
+def _locked(wait: float) -> HTTPException:
+    return HTTPException(429, f"Too many wrong PINs. Try again in {auth.wait_words(wait)}.", headers={"Retry-After": str(math.ceil(wait))})
+
+
 def require_pin(request: Request) -> None:
+    """Let the request through when no PIN is set (at home only), the browser is signed in, or it sends the right PIN."""
     pin = _settings(request).pin
     if not pin:
-        if request.headers.get("cf-connecting-ip"):  # came in through the Cloudflare Tunnel, from outside the house
+        if auth.is_remote(request.headers):  # came in through the Cloudflare Tunnel, from outside the house
             raise HTTPException(403, "Set a PIN under Settings → Keys & links before changing settings from outside your home.")
         return
-    given = request.headers.get("X-Pin") or request.cookies.get("dashboard_pin") or ""
-    if not secrets.compare_digest(given, pin):
+    gate: auth.Auth = request.app.state.auth
+    if gate.signed_in(request):
+        return
+    given = request.headers.get("X-Pin") or ""  # scripts may send the PIN itself; browsers use the sign-in cookie
+    if not given:
         raise HTTPException(401, "PIN required")
+    ok, wait = gate.try_pin(request, given, pin)
+    if ok:
+        return
+    raise _locked(wait) if wait > 0 else HTTPException(401, "PIN required")
 
 
 def _store(request: Request, name: str, default: Any) -> JsonStore:
@@ -132,15 +147,29 @@ async def lists_redirect():
     return RedirectResponse("/manage#todo", status_code=307)
 
 
+@router.get("/api/session")
+async def api_session(request: Request):
+    """For the settings page: is a PIN set, is this browser signed in, and did it come from outside the house."""
+    pin = _settings(request).pin
+    return {"pin_set": bool(pin), "signed_in": bool(pin) and request.app.state.auth.signed_in(request), "remote": auth.is_remote(request.headers)}
+
+
 @router.post("/api/pin")
 async def api_pin(request: Request):
-    body = await request.json()
+    """Sign in. The browser gets a random sign-in token, never the PIN itself."""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
     pin = _settings(request).pin
-    if pin and not secrets.compare_digest(str(body.get("pin", "")), pin):
-        raise HTTPException(401, "wrong PIN")
+    if not pin:
+        return {"ok": True}
+    gate: auth.Auth = request.app.state.auth
+    ok, wait = gate.try_pin(request, str(body.get("pin", "") if isinstance(body, dict) else "").strip(), pin)
+    if not ok:
+        raise _locked(wait) if wait > 0 else HTTPException(401, "wrong PIN")
     resp = JSONResponse({"ok": True})
-    if pin:
-        resp.set_cookie("dashboard_pin", pin, max_age=30 * 86400, httponly=True, samesite="lax")
+    gate.give_cookie(resp, request)
     return resp
 
 
@@ -176,11 +205,16 @@ async def photos_upload(request: Request, files: list[UploadFile]):
     folder.mkdir(parents=True, exist_ok=True)
     max_bytes = int(float(settings.cfg["photos"].get("max_upload_mb", 25)) * 1024 * 1024)
     saved, rejected = [], []
+    if len(files) > MAX_UPLOAD_FILES:
+        raise HTTPException(413, f"Send at most {MAX_UPLOAD_FILES} photos at a time.")
     for up in files:
         name = up.filename or "photo"
         ext = Path(name).suffix.lower()
         if ext not in UPLOAD_EXTENSIONS:
             rejected.append({"name": name, "reason": "Only JPG, PNG, WEBP or HEIC photos are supported."})
+            continue
+        if (up.size or 0) > max_bytes:  # known before the file is read into memory
+            rejected.append({"name": name, "reason": f"Larger than {max_bytes // (1024 * 1024)} MB."})
             continue
         data = await up.read()
         if len(data) > max_bytes:
@@ -711,26 +745,141 @@ def _quote_times(value: Any) -> Any:
 _YAML_BOOL_WORDS = {"off", "on", "yes", "no", "y", "n", "true", "false"}  # unquoted, YAML reads these as booleans
 
 
+def _put(mapping: Any, key: str, value: Any) -> None:
+    """mapping[key] = value, for a mapping read from a file with its comments.
+
+    A comment that sat between the old key and its value must be let go first: left behind, it makes the
+    writer run the following section's name and first line together, and the file can no longer be read.
+    """
+    notes = getattr(getattr(mapping, "ca", None), "items", None)
+    if notes and key in notes and len(notes[key]) > 3 and notes[key][3] is not None:
+        notes[key][3] = None
+    mapping[key] = value
+
+
+def _merged(doc: dict[str, Any], clean: dict[str, Any], put=None) -> None:
+    put = put or _put
+    for section, value in clean.items():
+        if isinstance(value, dict) and isinstance(doc.get(section), dict) and section not in ("panels",):
+            for key, v in value.items():
+                put(doc[section], key, v)
+        else:
+            put(doc, section, value)
+
+
+def _settings_text_ok(text: str, clean: dict[str, Any], sections: set[str]) -> bool:
+    """Does the text read back as a settings file holding every section, with the edits in it?"""
+    import yaml as plain_yaml
+
+    try:
+        back = plain_yaml.safe_load(text)
+    except plain_yaml.YAMLError:
+        return False
+    if not isinstance(back, dict) or not sections <= set(back):
+        return False
+    for section, value in clean.items():
+        got = back.get(section)
+        if isinstance(value, dict) and isinstance(got, dict) and section not in ("panels",):
+            if any(got.get(key) != v for key, v in value.items()):
+                return False
+        elif got != value:
+            return False
+    return True
+
+
 def write_config(path: Path, clean: dict[str, Any]) -> None:
-    """Merge the edited keys into config.yaml, keeping the file's comments."""
+    """Merge the edited keys into config.yaml, keeping the file's comments.
+
+    The new file is read back before it replaces the old one. If it would not read correctly, the settings are
+    written again without comments, so a save can never leave a file the dashboard can't start from. The
+    previous file is kept next to it as config.yaml.bak.
+    """
+    import yaml as plain_yaml
+
     yaml = YAML()
     yaml.preserve_quotes = True
     yaml.width = 4096
-    source = path if path.exists() else ROOT / "config.example.yaml"
-    doc = yaml.load(source.read_text(encoding="utf-8")) if source.exists() else {}
+    example = ROOT / "config.example.yaml"
+    doc = None
+    for source in (path, path.with_name(path.name + ".bak"), example):
+        if not source.exists():
+            continue
+        try:
+            doc = yaml.load(source.read_text(encoding="utf-8"))
+        except Exception as exc:  # noqa: BLE001 - a damaged file: fall back to the last good copy, then the example
+            log.warning("settings: %s can't be read (%s); starting from the next best copy", source.name, str(exc).splitlines()[0])
+            continue
+        if isinstance(doc, dict):
+            break
+        doc = None
     if doc is None:
         doc = {}
-    for section, value in clean.items():
-        value = _quote_times(value)
-        if isinstance(value, dict) and isinstance(doc.get(section), dict) and section not in ("panels",):
-            for key, v in value.items():
-                doc[section][key] = v
-        else:
-            doc[section] = value
+    sections = set(doc) | set(clean)
+    _merged(doc, {section: _quote_times(value) for section, value in clean.items()})
+    buf = io.StringIO()
+    yaml.dump(doc, buf)
+    text = buf.getvalue()
+    if not _settings_text_ok(text, clean, sections):
+        log.warning("settings: the saved file would not read back correctly; writing it again without the comments")
+        plain = json.loads(json.dumps(doc, default=str))  # the same settings as ordinary data, comments left behind
+        _merged(plain, clean, put=lambda mapping, key, v: mapping.__setitem__(key, v))
+        text = plain_yaml.safe_dump(plain, sort_keys=False, allow_unicode=True, width=4096)
+        if not _settings_text_ok(text, clean, sections):
+            raise RuntimeError("the settings could not be saved safely; nothing was changed")
+    if path.exists():
+        try:
+            if isinstance(plain_yaml.safe_load(path.read_text(encoding="utf-8")), dict):
+                shutil.copyfile(path, path.with_name(path.name + ".bak"))  # the last file known to read correctly
+        except (OSError, plain_yaml.YAMLError):
+            pass
     tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
-        yaml.dump(doc, fh)
+    tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
+
+
+_SECRET_BAD = re.compile(r"""[\s#'"`\\]|\$\{""")
+_SECRET_LABELS = {"DASHBOARD_PIN": "The PIN", "FINNHUB_API_KEY": "The Finnhub key", "OUTLOOK_ICS_URL": "The calendar link", "FAMILY_ICS_URL": "The calendar link",
+                  "SPOTIFY_CLIENT_ID": "The Spotify Client ID", "TRACK17_API_KEY": "The 17TRACK key", "CLOUDFLARE_TUNNEL_TOKEN": "The tunnel token"}
+
+
+def secret_problem(key: str, value: str, remote_access: bool = False) -> str | None:
+    """Why this value can't be stored in .env, or None when it can.
+
+    .env is a plain text file of NAME=value lines: a line break would start a new setting, and a space, quote or #
+    would be cut off or changed when the file is read back.
+    """
+    value = value.strip()
+    label = _SECRET_LABELS.get(key, key)
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        return f"{key} must be a single line"
+    if _SECRET_BAD.search(value):
+        return f"{label} can't contain spaces, quotes, #, ` or \\."
+    if key == "DASHBOARD_PIN":
+        if not value.isascii():
+            return "The PIN can only use plain letters, numbers and symbols."
+        shortest = auth.MIN_PIN_REMOTE if remote_access else auth.MIN_PIN
+        if not shortest <= len(value) <= 64:
+            return f"The PIN needs at least {shortest} characters" + (" because remote access is set up." if remote_access else ".")
+    return None
+
+
+def save_secret(key: str, value: str) -> None:
+    """Write one NAME=value line to .env (kept private to this account) and use it right away."""
+    env_path = ROOT / ".env"
+    if not env_path.exists():
+        env_path.write_text("", encoding="utf-8")
+    set_key(str(env_path), key, value.strip(), quote_mode="never")
+    keep_private(env_path)
+    os.environ[key] = value.strip()
+
+
+def keep_private(path: Path, mode: int = 0o600) -> None:
+    """Only this account may read the file (it holds keys, links or sign-ins)."""
+    try:
+        if path.exists() and (path.stat().st_mode & 0o777) != mode:
+            path.chmod(mode)
+    except OSError as exc:
+        log.warning("could not make %s private: %s", path.name, exc)
 
 
 @router.get("/api/settings")
@@ -761,8 +910,10 @@ async def settings_put(request: Request):
             errors.append(f"unknown secret {key}")
             continue
         value = str(value or "")
-        if value and "\n" in value:
-            errors.append(f"{key} must be a single line")
+        if value and value != "__clear__":
+            problem = secret_problem(key, value, remote_access=bool(settings.tunnel_token))
+            if problem:
+                errors.append(problem)
     if errors:
         return JSONResponse({"ok": False, "errors": errors}, status_code=422)
     if clean:
@@ -775,19 +926,21 @@ async def settings_put(request: Request):
         value = str(value or "")
         if not value:
             continue  # blank = unchanged
-        if not env_path.exists():
-            env_path.write_text("", encoding="utf-8")
         if value == "__clear__":
-            unset_key(str(env_path), key)
+            if env_path.exists():
+                unset_key(str(env_path), key)
+                keep_private(env_path)
             os.environ.pop(key, None)
         else:
-            set_key(str(env_path), key, value.strip(), quote_mode="never")
-            os.environ[key] = value.strip()
+            save_secret(key, value)
         changed_secrets.append(key)
     from .main import reload_sources  # late import: main imports this module
 
     new_settings = await reload_sources(request.app)
-    return {"ok": True, "config_version": new_settings.version, "changed_secrets": changed_secrets, "warnings": new_settings.errors, "autostart": autostart_note}
+    resp = JSONResponse({"ok": True, "config_version": new_settings.version, "changed_secrets": changed_secrets, "warnings": new_settings.errors, "autostart": autostart_note})
+    if "DASHBOARD_PIN" in changed_secrets and new_settings.pin:  # a new PIN signs everyone out; keep the person who set it signed in
+        request.app.state.auth.give_cookie(resp, request)
+    return resp
 
 
 @router.get("/api/zip/{zipcode}")
@@ -935,12 +1088,10 @@ async def globe_status(request: Request):
 # ---------------------------------------------------------------------------------------------
 # remote access: Cloudflare Tunnel (app/tunnel.py)
 # ---------------------------------------------------------------------------------------------
-def _save_secret(key: str, value: str) -> None:
-    env_path = ROOT / ".env"
-    if not env_path.exists():
-        env_path.write_text("", encoding="utf-8")
-    set_key(str(env_path), key, value.strip(), quote_mode="never")
-    os.environ[key] = value.strip()
+def _need_remote_pin(settings: Settings) -> None:
+    """From outside, everything sits behind the PIN, so there must be one that can't be guessed quickly."""
+    if len(settings.pin) < auth.MIN_PIN_REMOTE:
+        raise HTTPException(422, f"Set a PIN of at least {auth.MIN_PIN_REMOTE} characters first (Settings → Keys & links). From outside your home, the PIN is the only lock.")
 
 
 @router.get("/api/tunnel")
@@ -953,7 +1104,7 @@ async def tunnel_get(request: Request):
     return {
         **info, "autostart": svc["enabled"], "service_running": svc["running"], "connected": await tunnel.connected(),
         "token_set": bool(settings.tunnel_token), "hostname": (settings.cfg.get("remote") or {}).get("hostname") or "",
-        "port": settings.cfg["server"]["port"], "pin_set": bool(settings.pin), "install": request.app.state.tunnel_install.summary(),
+        "port": settings.cfg["server"]["port"], "pin_set": bool(settings.pin), "pin_ok": len(settings.pin) >= auth.MIN_PIN_REMOTE, "install": request.app.state.tunnel_install.summary(),
     }
 
 
@@ -964,8 +1115,9 @@ async def tunnel_install(request: Request):
     settings = _settings(request)
     body = await request.json()
     token = str(body.get("token") or "").strip()
-    if token and ("\n" in token or len(token) < 20):
+    if token and (secret_problem("CLOUDFLARE_TUNNEL_TOKEN", token) or len(token) < 20):
         raise HTTPException(422, "That doesn't look like a tunnel token (it is one long line, usually starting with eyJ).")
+    _need_remote_pin(settings)
     try:
         hostname = tunnel.valid_hostname(body.get("hostname", ""))
     except ValueError as exc:
@@ -974,7 +1126,7 @@ async def tunnel_install(request: Request):
 
     changed = False
     if token:
-        _save_secret("CLOUDFLARE_TUNNEL_TOKEN", token)
+        save_secret("CLOUDFLARE_TUNNEL_TOKEN", token)
         changed = True
     if hostname and hostname != ((settings.cfg.get("remote") or {}).get("hostname") or ""):
         await asyncio.to_thread(write_config, settings.config_path, {"remote": {"hostname": hostname}})
@@ -996,6 +1148,7 @@ async def tunnel_autostart(request: Request):
     body = await request.json()
     if not body.get("on"):
         return {"ok": True, "message": tunnel.remove(), "autostart": False}
+    _need_remote_pin(settings)
     try:
         message = tunnel.start(settings.tunnel_token)
     except (ValueError, RuntimeError) as exc:
@@ -1168,7 +1321,7 @@ async def news_find(request: Request, url: str = ""):
     if len(url) < 4:
         raise HTTPException(422, "paste a website or feed address")
     try:
-        return await find_feed(request.app.state.client, url)
+        return await find_feed(request.app.state.client, url, home_network=_settings(request).mock)
     except LookupError as exc:
         raise HTTPException(404, str(exc))
 
@@ -1459,14 +1612,17 @@ async def spotify_login(request: Request):
 
 @router.get("/api/spotify/callback")
 async def spotify_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    def failed(why: Any, status: int) -> HTMLResponse:  # the text comes from the link or from Spotify, so it is shown as text, never as markup
+        return HTMLResponse(f"<h2>Spotify sign-in failed</h2><p>{html.escape(scrub(str(why))[:300])}</p>", status_code=status, headers={"Content-Security-Policy": "default-src 'none'"})
+
     if error or not code:
-        return HTMLResponse(f"<h2>Spotify sign-in failed</h2><p>{error or 'no code returned'}</p>", status_code=400)
+        return failed(error or "no code returned", 400)
     try:
         await _spotify_finish(request, code, state)
     except HTTPException as exc:
-        return HTMLResponse(f"<h2>Spotify sign-in failed</h2><p>{exc.detail}</p>", status_code=exc.status_code)
+        return failed(exc.detail, exc.status_code)
     except Exception as exc:  # noqa: BLE001
-        return HTMLResponse(f"<h2>Spotify sign-in failed</h2><p>{exc}</p>", status_code=500)
+        return failed(exc, 500)
     return HTMLResponse("<h2>Spotify connected</h2><p>You can close this page. The dashboard shows what's playing within a few seconds.</p><p><a href='/manage#music'>Back to settings</a></p>")
 
 

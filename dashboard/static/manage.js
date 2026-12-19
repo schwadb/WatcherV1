@@ -4,14 +4,13 @@
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
   const KIOSK = params.get("kiosk") === "1";
-  let pin = sessionStorage.getItem("dashboard_pin") || "";
+  try { sessionStorage.removeItem("dashboard_pin"); } catch (e) { /* older versions kept the PIN here; the server now gives a sign-in cookie */ }
   let config = null;      // from /api/config
   let settings = null;    // from /api/settings
 
   // ---------- plumbing -----------------------------------------------------------------------
   async function api(path, opts = {}) {
     const headers = { ...(opts.headers || {}) };
-    if (pin) headers["X-Pin"] = pin;
     if (opts.json !== undefined) { headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(opts.json); }
     const resp = await fetch(path, { ...opts, headers, cache: "no-store" });
     if (resp.status === 401) { showPinGate(); throw new Error("PIN required"); }
@@ -51,12 +50,11 @@
     e.preventDefault();
     const attempt = $("pin-input").value.trim();
     try {
-      pin = attempt;
       await api("/api/pin", { method: "POST", json: { pin: attempt } });
-      sessionStorage.setItem("dashboard_pin", pin);
+      $("pin-input").value = "";
       $("pin-gate").classList.add("hidden");
-      showTab(location.hash.slice(1) || "photos");
-    } catch (err) { pin = ""; toast("Wrong PIN", true); }
+      await start();
+    } catch (err) { toast(err.message === "PIN required" ? "Wrong PIN" : err.message, true); }
   });
 
   // ---------- photos -------------------------------------------------------------------------
@@ -328,7 +326,7 @@
     try {
       const body = collect(form.dataset.section, form);
       const r = await api("/api/settings", { method: "PUT", json: body });
-      if (body.secrets && body.secrets.DASHBOARD_PIN) { pin = body.secrets.DASHBOARD_PIN.trim(); sessionStorage.setItem("dashboard_pin", pin); }
+      if (body.secrets && body.secrets.DASHBOARD_PIN) $("no-pin").classList.add("hidden");
       toast(r.autostart ? `Saved. ${r.autostart}.` : "Saved. The dashboard updates by itself.");
       form.querySelectorAll('input[type=text][name]').forEach((el) => { if (form.dataset.section === "secrets") el.value = ""; });
       await loadSettings();
@@ -337,7 +335,7 @@
   }));
   $("clear-pin").addEventListener("click", async () => {
     if (!(await confirmAction("Remove the PIN? Anyone on your Wi-Fi can then change settings."))) return;
-    try { await api("/api/settings", { method: "PUT", json: { secrets: { DASHBOARD_PIN: "__clear__" } } }); pin = ""; sessionStorage.removeItem("dashboard_pin"); toast("PIN removed"); loadSettings(); } catch (err) { toast(err.message, true); }
+    try { await api("/api/settings", { method: "PUT", json: { secrets: { DASHBOARD_PIN: "__clear__" } } }); toast("PIN removed"); $("no-pin").classList.remove("hidden"); loadSettings(); } catch (err) { toast(err.message, true); }
   });
   $("zip-lookup").addEventListener("click", async () => {
     const zip = $("zip").value.trim();
@@ -869,7 +867,7 @@
       else if (t.autostart) parts.push(t.service_running ? "Running but not connected yet (check the token, or give it a minute)." : "Autostart is on but the tunnel is not running.");
       else parts.push("Installed but not started.");
       if (!t.token_set) parts.push("No token saved yet.");
-      if (!t.pin_set) parts.push("No PIN set: settings can't be changed from outside until you set one.");
+      if (!t.pin_ok) parts.push("Set a PIN of at least 6 characters first (Keys & links): from outside your home, the PIN is the only lock.");
       line.textContent = parts.join(" ");
       line.classList.toggle("bad", !inst.running && !t.connected);
       $("tunnel-install").disabled = !!inst.running;
@@ -959,8 +957,15 @@
   // ---------- boot ---------------------------------------------------------------------------
   async function boot() {
     if (KIOSK) { document.body.classList.add("kiosk"); $("back").classList.remove("hidden"); enableKeyboard(); }
+    await start();
+  }
+  async function start() {
+    let session = {};
+    try { session = await fetch("/api/session", { cache: "no-store" }).then((r) => r.json()); } catch (e) { session = {}; }
+    if (session.remote && !session.pin_set) { toast("Remote access needs a PIN. Set one at home under Settings → Keys & links.", true); return; }
+    if (session.pin_set && !session.signed_in) { showPinGate(); return; }
+    $("no-pin").classList.toggle("hidden", !!session.pin_set);
     try { config = await fetch("/api/config", { cache: "no-store" }).then((r) => r.json()); } catch (e) { config = {}; }
-    if (config.pin_required && !pin) { showPinGate(); return; }
     showTab(location.hash.slice(1) || "photos");
   }
   boot();

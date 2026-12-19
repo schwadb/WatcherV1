@@ -148,20 +148,66 @@ const notGlobe = await rawGet("/api/config", { Host: `localhost:${basePort}` });
 check("other host names are not proxied", notGlobe.status === 200 && notGlobe.body.includes("config_version"));
 const tun = await api("/api/tunnel");
 check("tunnel status answers", tun.status === 200 && typeof tun.data.installed === "boolean" && typeof tun.data.connected === "boolean" && "hostname" in tun.data && Array.isArray((tun.data.install || {}).log), JSON.stringify(tun.data));
-const badHost = await api("/api/tunnel/install", { method: "POST", json: { token: "", hostname: "not a host" } });
-check("bad public name refused", badHost.status === 422 && /remote.hostname/.test(badHost.data.detail || ""), JSON.stringify(badHost.data));
-const badTok = await api("/api/tunnel/install", { method: "POST", json: { token: "short", hostname: "" } });
-check("bad tunnel token refused", badTok.status === 422 && /token/.test(badTok.data.detail || ""), JSON.stringify(badTok.data));
-const tunGo = await api("/api/tunnel/install", { method: "POST", json: { token: "", hostname: "board.example.com" } });
-check("tunnel install starts (mock) and keeps the public name", tunGo.status === 200 && tunGo.data.install.running === true && (await api("/api/config")).status === 200, JSON.stringify(tunGo.data));
-await new Promise((r) => setTimeout(r, 3500));
-const tunDone = await api("/api/tunnel");
-check("mock tunnel install finishes and remembers the name", tunDone.data.install.running === false && tunDone.data.install.exit_code === 0 && tunDone.data.hostname === "board.example.com", JSON.stringify(tunDone.data));
+if (PIN.length >= 6) {
+  const badHost = await api("/api/tunnel/install", { method: "POST", json: { token: "", hostname: "not a host" } });
+  check("bad public name refused", badHost.status === 422 && /remote.hostname/.test(badHost.data.detail || ""), JSON.stringify(badHost.data));
+  const badTok = await api("/api/tunnel/install", { method: "POST", json: { token: "short", hostname: "" } });
+  check("bad tunnel token refused", badTok.status === 422 && /token/.test(badTok.data.detail || ""), JSON.stringify(badTok.data));
+  const tunGo = await api("/api/tunnel/install", { method: "POST", json: { token: "", hostname: "board.example.com" } });
+  check("tunnel install starts (mock) and keeps the public name", tunGo.status === 200 && tunGo.data.install.running === true && (await api("/api/config")).status === 200, JSON.stringify(tunGo.data));
+  await new Promise((r) => setTimeout(r, 3500));
+  const tunDone = await api("/api/tunnel");
+  check("mock tunnel install finishes and remembers the name", tunDone.data.install.running === false && tunDone.data.install.exit_code === 0 && tunDone.data.hostname === "board.example.com", JSON.stringify(tunDone.data));
+} else {
+  const shortPin = await api("/api/tunnel/install", { method: "POST", json: { token: "", hostname: "board.example.com" } });
+  check("remote access can't be set up without a PIN of 6 or more characters", shortPin.status === 422 && /PIN of at least 6/.test(shortPin.data.detail || ""), JSON.stringify(shortPin.data));
+}
 if (!PIN) {
   const viaTunnel = await fetch(base + "/api/todo", { method: "POST", headers: { "Content-Type": "application/json", "cf-connecting-ip": "203.0.113.9" }, body: JSON.stringify({ text: "from outside" }) });
   check("without a PIN, a change arriving through the tunnel is refused", viaTunnel.status === 403, String(viaTunnel.status));
   const readViaTunnel = await fetch(base + "/api/config", { headers: { "cf-connecting-ip": "203.0.113.9" } });
-  check("reads through the tunnel still work", readViaTunnel.status === 200);
+  check("without a PIN, nothing can be read through the tunnel either", readViaTunnel.status === 403 && (await fetch(base + "/photos/00000000000000000000.jpg", { headers: { "cf-connecting-ip": "203.0.113.9" } })).status === 403, String(readViaTunnel.status));
+}
+// ---- sign-in, lockout and outside visitors -----------------------------------------------------
+const OUT = { "cf-connecting-ip": "203.0.113.9" };
+const sess0 = await (await fetch(base + "/api/session", { headers: OUT })).json();
+check("the sign-in status is open to outside visitors and says where they came from", sess0.remote === true && sess0.pin_set === !!PIN && sess0.signed_in === false, JSON.stringify(sess0));
+const outPage = await fetch(base + "/manage", { headers: OUT });
+const outStatic = await fetch(base + "/static/manage.js", { headers: OUT });
+const outHome = await fetch(base + "/", { headers: OUT, redirect: "manual" });
+check("outside visitors can load the sign-in page, and the dashboard address sends them to it", outPage.status === 200 && outStatic.status === 200 && outHome.status === 307 && outHome.headers.get("location") === "/manage", `${outPage.status} ${outStatic.status} ${outHome.status}`);
+const foreignSite = await fetch(base + "/api/todo", { method: "POST", headers: { "Content-Type": "text/plain", Origin: "https://evil.example", ...(PIN ? { "X-Pin": PIN } : {}) }, body: JSON.stringify({ text: "from another website" }) });
+const foreignSite2 = await fetch(base + "/api/todo", { method: "POST", headers: { "Content-Type": "application/json", "Sec-Fetch-Site": "cross-site", ...(PIN ? { "X-Pin": PIN } : {}) }, body: JSON.stringify({ text: "from another website" }) });
+const ownSite = await fetch(base + "/api/notes", { method: "PUT", headers: { "Content-Type": "application/json", Origin: base, ...(PIN ? { "X-Pin": PIN } : {}) }, body: JSON.stringify({ text: "Dinner at 6" }) });
+check("a change sent by another website is refused; the same change from our own page is accepted", foreignSite.status === 403 && foreignSite2.status === 403 && ownSite.status === 200 && !(await api("/api/todo")).data.data.items.some((i) => /another website/.test(i.text)), `${foreignSite.status} ${foreignSite2.status} ${ownSite.status}`);
+const spotErr = await fetch(base + "/api/spotify/callback?error=" + encodeURIComponent("<script>alert(1)</script>"));
+const spotBody = await spotErr.text();
+check("the Spotify sign-in page shows text from the link as text, never as markup", spotErr.status === 400 && !spotBody.includes("<script>") && spotBody.includes("&lt;script&gt;") && /default-src 'none'/.test(spotErr.headers.get("content-security-policy") || ""), spotBody);
+const badSecrets = [];
+for (const secrets of [{ DASHBOARD_PIN: "fam pin #1" }, { DASHBOARD_PIN: "12" }, { FINNHUB_API_KEY: "abc\rEVIL=1" }, { FINNHUB_API_KEY: "abc\nEVIL=1" }, { OUTLOOK_ICS_URL: "https://x.example/a.ics ${DASHBOARD_PIN}" }]) badSecrets.push((await api("/api/settings", { method: "PUT", json: { secrets } })).status);
+check("keys that would be cut short or add lines to the secrets file are refused (space, #, line break, too short)", badSecrets.every((code) => code === 422), badSecrets.join());
+const notChron = await api("/api/chronalert/autostart", { method: "POST", json: { on: true, app_path: new URL("../README.md", import.meta.url).pathname } });
+check("only the ChronAlert download can be set to start with the computer", notChron.status === 422 && /not the ChronAlert app/.test(notChron.data.detail || ""), JSON.stringify(notChron.data));
+if (PIN) {
+  const outRead = await fetch(base + "/api/config", { headers: OUT });
+  const outPhoto = await fetch(base + "/photos/00000000000000000000.jpg", { headers: OUT });
+  check("outside visitors can read nothing before signing in (401)", outRead.status === 401 && outPhoto.status === 401 && (await fetch(base + "/api/calendar", { headers: OUT })).status === 401, `${outRead.status} ${outPhoto.status}`);
+  check("at home, the TV still reads without signing in", (await fetch(base + "/api/config")).status === 200);
+  const GUESSER = { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.7" };
+  const tries = [];
+  for (let i = 0; i < 6; i++) tries.push(await fetch(base + "/api/pin", { method: "POST", headers: GUESSER, body: JSON.stringify({ pin: "wrong" + i }) }));
+  const rightButLocked = await fetch(base + "/api/pin", { method: "POST", headers: GUESSER, body: JSON.stringify({ pin: PIN }) });
+  check("wrong PINs: four are simply refused, the fifth starts a wait, and during the wait even the right PIN is refused", tries.slice(0, 4).every((r) => r.status === 401) && tries[4].status === 429 && tries[5].status === 429 && Number(tries[4].headers.get("retry-after")) >= 20 && rightButLocked.status === 429, tries.map((r) => r.status).join() + " " + rightButLocked.status);
+  const signIn = await fetch(base + "/api/pin", { method: "POST", headers: { "Content-Type": "application/json", ...OUT }, body: JSON.stringify({ pin: PIN }) });
+  const setCookie = signIn.headers.get("set-cookie") || "";
+  const cookie = setCookie.split(";")[0];
+  check("the wait applies to the guesser only; signing in gives a random token, not the PIN, in a cookie scripts can't read", signIn.status === 200 && /^dashboard_session=[\w-]{40,}$/.test(cookie) && !setCookie.includes(PIN) && /HttpOnly/i.test(setCookie) && /Secure/i.test(setCookie) && /SameSite=lax/i.test(setCookie), setCookie.replace(/=[^;]+/, "=…"));
+  const outSigned = await fetch(base + "/api/config", { headers: { ...OUT, Cookie: cookie } });
+  const outWrite = await fetch(base + "/api/notes", { method: "PUT", headers: { "Content-Type": "application/json", ...OUT, Cookie: cookie }, body: JSON.stringify({ text: "Dinner at 6" }) });
+  const sess1 = await (await fetch(base + "/api/session", { headers: { ...OUT, Cookie: cookie } })).json();
+  check("once signed in, an outside visitor can read and change things", outSigned.status === 200 && outWrite.status === 200 && sess1.signed_in === true, `${outSigned.status} ${outWrite.status}`);
+  const forged = await fetch(base + "/api/config", { headers: { ...OUT, Cookie: "dashboard_session=" + "A".repeat(43) + "; dashboard_pin=" + PIN } });
+  check("a made-up token, or the old cookie that held the PIN, is not accepted", forged.status === 401, String(forged.status));
 }
 await api("/api/settings", { method: "PUT", json: { config: { remote: { hostname: "" } } } });
 const badPkg = await api("/api/packages", { method: "POST", json: { number: "12", label: "x" } });
@@ -220,8 +266,10 @@ await new Promise((r) => setTimeout(r, 2500));
 const camStatus = (await api("/api/cameras/status")).data;
 const yard = camStatus.cameras.find((c) => c.slug === "front-yard") || {};
 check("cameras: status for the TV (wired online, battery asleep with its charge)", camStatus.cameras.length === 3 && camStatus.ws_port === 8655 && camStatus.cameras[0].online && camStatus.cameras[0].kind === "wired" && yard.asleep && yard.battery && yard.battery.percent === 82, JSON.stringify(camStatus));
-const camRemote = await fetch(base + "/api/cameras/status", { headers: { "cf-connecting-ip": "203.0.113.9" } });
-const stillRemote = await fetch(base + "/api/cameras/kitchen/still.jpg", { headers: { "cf-connecting-ip": "203.0.113.9" } });
+const camOut = { "cf-connecting-ip": "203.0.113.9" };  // even a signed-in outside visitor never gets camera pictures
+if (PIN) camOut.Cookie = ((await fetch(base + "/api/pin", { method: "POST", headers: { "Content-Type": "application/json", ...camOut }, body: JSON.stringify({ pin: PIN }) })).headers.get("set-cookie") || "").split(";")[0];
+const camRemote = await fetch(base + "/api/cameras/status", { headers: camOut });
+const stillRemote = await fetch(base + "/api/cameras/kitchen/still.jpg", { headers: camOut });
 const stillHome = await fetch(base + "/api/cameras/kitchen/still.jpg");
 check("cameras: status and pictures are refused through remote access, shown at home", camRemote.status === 403 && stillRemote.status === 403 && stillHome.status === 200 && (stillHome.headers.get("content-type") || "").startsWith("image/jpeg"), `${camRemote.status} ${stillRemote.status} ${stillHome.status}`);
 const badVideo = await api("/api/settings", { method: "PUT", json: { config: { news: { video: "qvc" } } } });
@@ -279,10 +327,16 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 await page.goto(base + "/manage#settings", { waitUntil: "load" });
 if (PIN) {
+  await page.waitForSelector("#pin-gate:not(.hidden)");
+  const kept = await page.evaluate(() => sessionStorage.getItem("dashboard_pin"));
   await page.fill("#pin-input", PIN);
   await page.click("#pin-form button");
+  await page.waitForTimeout(1500);
+  const after = await page.evaluate(() => ({ gate: document.getElementById("pin-gate").classList.contains("hidden"), stored: JSON.stringify(sessionStorage) + JSON.stringify(localStorage) + document.cookie }));
+  check("settings page: signing in opens the page, and the PIN is not kept anywhere the page's scripts can read", after.gate && kept === null && !after.stored.includes(PIN), JSON.stringify(after));
 }
 await page.waitForTimeout(1500);
+check("settings page: a note warns when no PIN is set, and is hidden when one is", (await page.isVisible("#no-pin")) === !PIN);
 const nameValue = await page.inputValue('input[name="location.name"]');
 check("settings form filled from server", nameValue === "Plymouth, NE", nameValue);
 const stocksBefore = await page.$$eval("#stock-list .item", (els) => els.length);
@@ -398,6 +452,8 @@ await flip();
 const wxSlide = () => tv.evaluate(() => ({ active: (document.querySelector("#wx-slides .wx-slide.active") || {}).dataset?.s || "", tab: (document.querySelector("#wx-tabs i.on") || {}).dataset?.s || "" }));
 const wxPage = await tv.evaluate(() => ({ cls: document.body.className, radar: getComputedStyle(document.querySelector(".radar")).display, parts: document.querySelectorAll("#weather-parts .wx-part").length, partName: (document.querySelector("#weather-parts .wx-part .n") || {}).textContent || "", tabs: [...document.querySelectorAll("#wx-tabs i")].map((t) => t.textContent).join(","), today: getComputedStyle(document.querySelector(".wx-today")).visibility, days: getComputedStyle(document.querySelector(".wx-days")).visibility, more: getComputedStyle(document.querySelector(".wx-more")).visibility }));
 const slide0 = await wxSlide();
+const tickerBox = await tv.evaluate(() => { const r = document.querySelector(".ticker").getBoundingClientRect(); return { height: Math.round(r.height), bottom: Math.round(r.bottom), screen: innerHeight }; });
+check("pages: the news ticker keeps its full height on pages other than Home (it used to be squashed)", tickerBox.height > 0.05 * tickerBox.screen && tickerBox.bottom <= tickerBox.screen, JSON.stringify(tickerBox));
 check("weather page: opens on Today (now, outlook, four parts of the day, hourly) beside the radar; 10-Day and Details wait underneath", /page-weather/.test(wxPage.cls) && wxPage.radar !== "none" && slide0.active === "today" && slide0.tab === "today" && wxPage.tabs === "Today,10-Day,Details" && wxPage.today === "visible" && wxPage.days === "hidden" && wxPage.more === "hidden" && wxPage.parts === 4 && /^(This|Overnight|Tomorrow)/.test(wxPage.partName), JSON.stringify({ ...wxPage, ...slide0 }));
 await tv.keyboard.press("ArrowDown"); await tv.waitForTimeout(400);
 const midWipe = await tv.evaluate(() => ({ wipe: document.querySelector(".wx-days").classList.contains("wipe"), leaving: document.querySelector(".wx-today").classList.contains("leaving"), anim: getComputedStyle(document.querySelector(".wx-days")).animationName }));

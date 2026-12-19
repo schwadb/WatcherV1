@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import cameras, globe, manage, mock, tunnel
+from . import auth, cameras, globe, manage, mock, tunnel
 from .pages import page_response
 from .cache import SourceCache, refresh_once, run_poller
 from .config import Settings, load_settings
@@ -149,6 +149,7 @@ async def start_sources(app: FastAPI, settings: Settings, previous: dict | None 
         elif previous is None and cache.load_persisted():
             log.info("%s: showing saved data from %s until the first fetch", name, datetime.fromtimestamp(cache.fetched_at).strftime("%b %d %H:%M"))
     app.state.settings = settings
+    app.state.auth.sessions.set_pin(settings.pin)  # a changed PIN signs everyone out
     app.state.sources = sources
     app.state.tasks = [
         asyncio.create_task(run_poller(cache, fetch, wait_network=not settings.mock and name != "photos"), name=f"poll-{name}")
@@ -241,6 +242,10 @@ async def lifespan(app: FastAPI):
         log.warning(problem)
     log.info("mock mode: %s | photos: %s | port: %s", settings.mock, settings.photo_dir, settings.cfg["server"]["port"])
     settings.data_dir.mkdir(parents=True, exist_ok=True)
+    manage.keep_private(settings.data_dir, 0o700)  # notes, messages, sign-ins and saved keys: this account only
+    manage.keep_private(settings.root / ".env")
+    manage.keep_private(settings.data_dir / "spotify.json")
+    app.state.auth = auth.Auth(settings.data_dir, settings.pin)
     app.state.client = httpx.AsyncClient(headers={"User-Agent": "Mozilla/5.0 (compatible; WatcherDashboard/1.0)"})
     app.state.reload_lock = asyncio.Lock()
     app.state.sources = {}
@@ -274,6 +279,7 @@ app.add_middleware(
     globe.GlobeProxy, client_getter=lambda: app.state.client,
     port_getter=lambda: int((app.state.settings.cfg.get("globe") or {}).get("port") or globe.DEFAULT_PORT),
 )  # http://globe.localhost:<port>/ shows God's Eye View inside the TV page
+app.add_middleware(auth.Guard, state=app.state)  # added last, so it runs first: nothing is reached before it agrees
 
 
 def _cache(name: str) -> SourceCache:

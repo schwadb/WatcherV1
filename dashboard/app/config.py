@@ -84,20 +84,55 @@ def _merge(base: dict, override: dict) -> dict:
     for key, value in (override or {}).items():
         if isinstance(value, dict) and isinstance(out.get(key), dict):
             out[key] = _merge(out[key], value)
+        elif value is None and isinstance(out.get(key), dict):
+            continue  # a section whose lines are all commented out reads as "nothing": keep the built-in values
         else:
             out[key] = value
     return out
 
 
-def _expand_env(value: Any) -> Any:
-    """Replace ${VAR} inside strings with the environment value (empty if unset)."""
+def _read_settings_file(path: Path) -> dict:
+    with open(path, encoding="utf-8") as fh:
+        found = yaml.safe_load(fh)
+    if found is None:
+        return {}
+    if not isinstance(found, dict):
+        raise ValueError("it is not a list of settings")
+    return found
+
+
+_PLAIN_NAMES = ("HOME", "USER")                                   # harmless, allowed in any setting (a photo folder, say)
+_KEY_WORDS = {"PIN", "TOKEN", "KEY", "SECRET", "PASSWORD", "PASS"}       # a name with one of these words is never pasted into a setting
+_KEY_NAMES = {"SPOTIFY_CLIENT_ID"}
+
+
+def _expand_env(value: Any, links: bool = False) -> Any:
+    """Replace ${NAME} with its value from .env. Any other ${...} is left as typed.
+
+    Settings are shown on the TV and the settings page, so only calendar links (links=True) may pull a private
+    value in, and never a PIN, token or key.
+    """
     if isinstance(value, str):
-        return _ENV_REF.sub(lambda m: os.environ.get(m.group(1), ""), value)
+        def swap(m: re.Match) -> str:
+            name = m.group(1)
+            private = name.upper() in _KEY_NAMES or bool(_KEY_WORDS & set(name.upper().split("_")))
+            allowed = name in _PLAIN_NAMES or (links and not private)
+            return os.environ.get(name, "") if allowed else m.group(0)
+
+        return _ENV_REF.sub(swap, value)
     if isinstance(value, dict):
-        return {k: _expand_env(v) for k, v in value.items()}
+        return {k: _expand_env(v, links) for k, v in value.items()}
     if isinstance(value, list):
-        return [_expand_env(v) for v in value]
+        return [_expand_env(v, links) for v in value]
     return value
+
+
+def expand_settings(merged: dict[str, Any]) -> dict[str, Any]:
+    out = _expand_env(merged)
+    for entry in out.get("calendars") or []:  # the one place a private link is expected
+        if isinstance(entry, dict) and isinstance(entry.get("url"), str):
+            entry["url"] = _expand_env(entry["url"], links=True)
+    return out
 
 
 @dataclass
@@ -234,10 +269,20 @@ def load_settings(config_path: str | os.PathLike | None = None, override_env: bo
     errors: list[str] = []
     source = path if path.exists() else (ROOT / "config.example.yaml" if (ROOT / "config.example.yaml").exists() else None)
     if source is not None:
-        with open(source, encoding="utf-8") as fh:
-            user_cfg = yaml.safe_load(fh) or {}
-        if source != path:
-            errors.append(f"{path.name} not found; using {source.name} (the settings page will create {path.name})")
+        try:
+            user_cfg = _read_settings_file(source)
+            if source != path:
+                errors.append(f"{path.name} not found; using {source.name} (the settings page will create {path.name})")
+        except (OSError, ValueError, yaml.YAMLError) as exc:
+            # A damaged file must not stop the dashboard: use the copy kept by the last good save, else the built-in settings.
+            why = " ".join(str(exc).split())[:160]
+            backup = path.with_name(path.name + ".bak")
+            try:
+                user_cfg = _read_settings_file(backup)
+                errors.append(f"{source.name} can't be read ({why}). Using the last good copy, {backup.name}. Saving any setting replaces the damaged file.")
+            except (OSError, ValueError, yaml.YAMLError):
+                user_cfg = {}
+                errors.append(f"{source.name} can't be read ({why}). Using the built-in settings until it is fixed or replaced from the settings page.")
     else:
         errors.append(f"config file not found: {path} (using defaults)")
     # A clock time written without quotes (22:30) comes back from YAML as the number 1350; turn it back.
@@ -250,7 +295,7 @@ def load_settings(config_path: str | os.PathLike | None = None, override_env: bo
     if isinstance(nv, bool):
         user_cfg["news"]["video"] = "off" if nv is False else "abc"
     merged = _merge(DEFAULTS, user_cfg)
-    cfg = _expand_env(merged)
+    cfg = expand_settings(merged)
     for entry in cfg.get("countdowns") or []:
         if isinstance(entry, dict):
             try:

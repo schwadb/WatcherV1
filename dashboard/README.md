@@ -121,7 +121,11 @@ calendar publishing off. Ask them to allow it, or use a personal Outlook.com
 calendar instead.
 
 **Set a PIN** (same section) if other people use your Wi-Fi, so only you can
-change settings.
+change settings. Use four or more letters or numbers with no spaces (six or
+more if you turn on remote access). Each phone asks for it once and then stays
+signed in for 30 days. After five wrong tries a phone has to wait 30 seconds,
+and the wait doubles with each further wrong try, so a PIN can't be found by
+guessing. Changing the PIN signs every phone out.
 
 ## Part 4: Add photos
 
@@ -234,7 +238,11 @@ project yet.
 - `~/WatcherV1/dashboard/config.yaml` holds every setting. The settings page edits
   it for you (keeping the comments), and the file is yours: updates never touch it.
   If you like, you can edit it by hand and restart with `sudo systemctl restart dashboard`.
-- `~/WatcherV1/dashboard/.env` holds your keys, links and PIN.
+  Each save keeps the previous file next to it as `config.yaml.bak`. If
+  `config.yaml` is ever damaged (a hand edit gone wrong, say), the dashboard
+  still starts from that copy and the Settings tab says what is wrong.
+- `~/WatcherV1/dashboard/.env` holds your keys, links and PIN. Only your account
+  on the computer can read it.
 - `~/WatcherV1/dashboard/photos/` is the photo folder and `data/` holds the to-do list and notes.
 
 ### Several calendars, each with a color
@@ -245,7 +253,8 @@ format"), iCloud (share the calendar as public). Add each under Settings →
 Calendars with a name and a color. Every event on the dashboard gets a stripe in
 its calendar's color and a small legend appears in the panel header. One calendar
 failing never hides the others. (In `config.yaml` a link can also be written as
-`"${NAME}"` to read it from `.env`.)
+`"${NAME}"` to read it from `.env`. That only works for calendar links, and
+never for a name with the word PIN, TOKEN, KEY, SECRET or PASSWORD in it.)
 
 The calendar lists every day of the week ahead, empty days included. When
 the week is taller than the panel it scrolls down slowly by itself, pauses, and
@@ -582,8 +591,11 @@ the plain name.
 
 Before you rely on it:
 
-- **Set a PIN** (Settings → Keys & links). Without one, the dashboard refuses
-  any change that arrives through the tunnel.
+- **Set a PIN of six or more characters first** (Settings → Keys & links).
+  The tunnel will not start without one. From outside your home, nothing can
+  be seen or changed until the PIN has been entered: the calendar, notes,
+  photos and settings all sit behind it. At home the TV and your Wi-Fi work as
+  before.
 - **Add a login page** (recommended): in Cloudflare, **Zero Trust → Access →
   Applications → Add an application → Self-hosted**, the same name, and a
   policy that allows your family's email addresses. Visitors then get a
@@ -713,9 +725,11 @@ the Music tab removes the connection.
   was pasted with a line break; copy it again from Cloudflare and press
   Install & start once more. `journalctl --user -u tunnel -n 30` on the
   computer shows cloudflared's own messages.
-- **Remote access works but every change is refused:** set a PIN under
-  Settings → Keys & links; the dashboard will not accept changes from outside
-  the house without one.
+- **Remote access shows nothing, or says it needs a PIN:** set a PIN of six or
+  more characters under Settings → Keys & links while you are at home. The
+  dashboard shows nothing to visitors from outside the house without one.
+- **"Too many wrong PINs":** wait for the time it says (at most 15 minutes) and
+  try again. Phones that are already signed in keep working meanwhile.
 - **Photo captions never show a place:** the computer could not reach
   OpenStreetMap when the photo was scanned; it tries again on the next scan.
   Photos without a recorded date or place (screenshots, scans, pictures sent

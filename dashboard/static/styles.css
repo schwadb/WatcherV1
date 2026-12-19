@@ -535,7 +535,7 @@ body.show-cursor .corner-buttons .corner-row .corner, body.show-cursor .corner-b
 body.pg .board { grid-template-rows: 7.6rem 1fr 4.5rem; }
 body.pg.no-news .board { grid-template-rows: 7.6rem 1fr; }
 body.pg .panel { display: none; }
-body.pg .ticker { display: flex; }
+body.pg .ticker { display: flex; grid-row: 3; }
 /* clock bar */
 body.pg .clock { display: grid; grid-column: 1 / 13; grid-row: 1; grid-template-columns: 1fr auto; align-items: center; padding: 0.5rem 1.6rem; }
 body.pg .clock .main { display: flex; align-items: baseline; gap: 1.8rem; min-width: 0; overflow: hidden; }

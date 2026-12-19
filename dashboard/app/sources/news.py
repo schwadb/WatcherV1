@@ -302,8 +302,29 @@ def feed_summary(content: bytes) -> dict[str, Any] | None:
     return {"title": clean(parsed.feed.get("title", "")), "sample": clean(parsed.entries[0].get("title", ""))}
 
 
-async def find_feed(client: httpx.AsyncClient, url: str) -> dict[str, Any]:
-    """Turn any website or feed address into {'name', 'url', 'sample'}; raises LookupError when none is found."""
+async def on_the_internet(url: str, resolve=None) -> bool:
+    """True when the address is a public website, not this computer or something on the home network.
+
+    The feed finder shows what it fetched, so it must not be usable to read the router or other devices at home.
+    """
+    import ipaddress
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return False
+    try:
+        found = await (resolve or asyncio.get_running_loop().getaddrinfo)(parts.hostname, None)
+        return bool(found) and all(ipaddress.ip_address(info[4][0].split("%")[0]).is_global for info in found)
+    except (OSError, ValueError):
+        return False
+
+
+async def find_feed(client: httpx.AsyncClient, url: str, home_network: bool = False) -> dict[str, Any]:
+    """Turn any website or feed address into {'name', 'url', 'sample'}; raises LookupError when none is found.
+
+    home_network=True (demo mode only) also allows addresses on this computer, for the built-in checks.
+    """
     from urllib.parse import urlsplit
 
     url = url.strip()
@@ -313,8 +334,15 @@ async def find_feed(client: httpx.AsyncClient, url: str) -> dict[str, Any]:
     async def get(u: str) -> httpx.Response | None:
         tried.append(u)
         try:
-            resp = await client.get(u, headers=FIND_HEADERS, timeout=12, follow_redirects=True)
-            return resp if resp.status_code == 200 else None
+            for _ in range(6):  # follow redirects by hand so every stop is checked
+                if not home_network and not await on_the_internet(u):
+                    return None
+                resp = await client.get(u, headers=FIND_HEADERS, timeout=12, follow_redirects=False)
+                if resp.is_redirect and resp.headers.get("location"):
+                    u = str(resp.url.join(resp.headers["location"]))
+                    continue
+                return resp if resp.status_code == 200 else None
+            return None
         except Exception:
             return None
 

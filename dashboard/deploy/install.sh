@@ -32,6 +32,7 @@ if [ ! -f "$DIR/config.yaml" ]; then
 fi
 if [ ! -f "$DIR/.env" ]; then
   cp "$DIR/.env.example" "$DIR/.env"
+  chmod 600 "$DIR/.env"   # keys and the PIN: this account only
   echo "    created $DIR/.env (your secrets; fill them in from the settings page)"
 fi
 PORT="$(grep -E '^\s*port:' "$DIR/config.yaml" | head -1 | sed -E 's/.*port:\s*([0-9]+).*/\1/' || echo 8080)"

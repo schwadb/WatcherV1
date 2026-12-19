@@ -5,6 +5,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import socket
 import time
 from dataclasses import dataclass, field
@@ -23,9 +24,20 @@ PROBE_HOST = "api.open-meteo.com"
 _online_since: float | None = None
 
 
+_URL = re.compile(r"(https?://)([^/\s'\"<>?#]*)[^\s'\"<>]*", re.IGNORECASE)
+
+
+def scrub(text: str) -> str:
+    """Cut every web address in an error message down to its site name.
+
+    Calendar links and API addresses carry private keys, and error text is shown on the settings page and in the log.
+    """
+    return _URL.sub(lambda m: m.group(1) + m.group(2).rsplit("@", 1)[-1] + "/…", text)
+
+
 def describe(exc: BaseException) -> str:
-    """str(exc), or the exception's type name when the message is empty (httpx connect errors often are)."""
-    return str(exc).strip() or type(exc).__name__
+    """str(exc) with web addresses shortened, or the exception's type name when the message is empty (httpx connect errors often are)."""
+    return scrub(str(exc).strip()) or type(exc).__name__
 
 
 def is_offline_error(exc: BaseException) -> bool:

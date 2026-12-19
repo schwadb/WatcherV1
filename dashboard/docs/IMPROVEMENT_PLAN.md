@@ -19,6 +19,27 @@ security and operations).
 - **There are real bugs the family can see**, including the news ticker being squashed
   on every page except Home.
 
+## Progress
+
+**19 December 2026: Step 1 done, apart from one item.**
+
+- Fixed: S1 to S8 and S10 (sign-in, wrong-PIN lockout, outside visitors, error text,
+  the Spotify sign-in page, ChronAlert file check, what a key may contain, private
+  files, upload limits, the feed finder).
+- Fixed: V1 (squashed ticker) and V14 (a PIN with a space or `#` being cut short).
+- Fixed: most of R4. A damaged settings file no longer stops the dashboard: it starts
+  from the copy kept by the last save, or from the built-in settings, and says so.
+- Found and fixed while testing: adding cameras and later removing them all could
+  leave `config.yaml` unreadable. Every save is now read back before it replaces the
+  file, and the previous file is kept as `config.yaml.bak`.
+- Not done yet: S9 (pinning add-on downloads and package versions).
+- Chosen differently from the table below: a PIN is still optional at home. The
+  settings page shows a warning when none is set, and changes sent by other websites
+  are refused either way. Remote access now needs a PIN of six or more characters.
+
+Answers to the open questions: remote access is off; the TV is an LCD/LED Toshiba, so
+burn-in is not a concern; the family features wanted are chores and adding events.
+
 ## How we compare
 
 How far to trust this section: the research tool's fact-checking only confirmed which
@@ -139,8 +160,7 @@ are stored privately and never sent back.
   nothing, so at least 377 kWh a year, and probably more under Linux. That is roughly
   $45–65 a year at typical US rates (my arithmetic). A small modern mini PC would use a
   fraction of that, but the research did not confirm an exact figure.
-- **Screen burn-in, only if the TV is an OLED.** Lab tests found permanent marks exactly
-  where tickers and fixed clocks sit, even on recent OLEDs. An LCD/LED TV is fine.
+- **Screen burn-in is not a concern here.** It affects OLED TVs; yours is an LCD/LED set.
 - **Readability from across the room.** TV design guidance says to show about as much as
   a phone screen, keep important text out of the outer 5% of the screen, and use larger
   type. Some of our labels are 10–12 pixels tall at 1080p.
@@ -159,7 +179,6 @@ Sizes: **S** is under an hour of work, **M** is an afternoon, **L** is a day or 
    Access (a free sign-in page run by Cloudflare) in front of it and switch on
    "Protect with Access" for the tunnel. This closes S1 for outside visitors.
 2. Set a PIN of at least 8 characters, letters and numbers only.
-3. Tell me whether the TV is an OLED or an LCD/LED.
 
 ### Step 1: lock the doors (S1–S10)
 
@@ -205,13 +224,12 @@ Listed in the order I would build them. All are managed from the phone page.
 
 | Feature | Why | Size |
 |---|---|---|
-| **Add a calendar event from the phone page** | The biggest gap against every paid board. Start with events stored on the dashboard itself, then two-way Google Calendar if you want it | M, then L |
-| **Chores and routines** with a tick-off on the phone, a "who has done what" panel on the Family page, and optional points | The feature paid boards are built around | L |
-| **Dinner plan for the week and a shared grocery list** | What the one detailed review says its household actually uses | M |
+| **Add a calendar event from the phone page** (wanted) | The biggest gap against every paid board. Start with events stored on the dashboard itself, then two-way Google Calendar if you want it | M, then L |
+| **Chores and routines** (wanted) with a tick-off on the phone, a "who has done what" panel on the Family page, and optional points | The feature paid boards are built around | L |
+| **Dinner plan for the week and a shared grocery list** (not wanted for now) | What the one detailed review says its household actually uses | M |
 | **Photos from a shared album** (Immich, or an iCloud or Google shared album) | No more uploading by hand | M |
 | **Month view on the Family page** | Reads better from across the room than a list | M |
 | **Bigger type, a 5% safe edge, and a "less on screen" pass on each page** | Backed by TV design guidance | M |
-| **Gentle pixel shifting and a dimmer ticker** | Only if the TV is an OLED | S |
 | **Travel time to work or school in the morning** | DAKboard has it; needs a free maps key | M |
 | **Fallbacks for fragile sources** | A second scores source and a second package tracker, switched on by themselves when the first fails | M each |
 
@@ -232,10 +250,7 @@ Listed in the order I would build them. All are managed from the phone page.
 
 ## Open questions
 
-1. Is remote access (the Cloudflare Tunnel) switched on right now?
-2. Is the TV an OLED or an LCD/LED?
-3. Which of the Step 4 features would your family actually use? Chores, dinner plan and
-   adding events are the three the paid boards compete on.
+All three were answered on 19 December 2026; see Progress near the top.
 
 ## Sources
 
