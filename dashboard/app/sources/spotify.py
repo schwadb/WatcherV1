@@ -1,15 +1,18 @@
 """Spotify "now playing" via the Web API, authorized once with PKCE (client ID only, no secret)."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import secrets
 import time
+import weakref
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
 
+from ..cache import RateLimited, retry_after_seconds
 from ..config import Settings
 from ..store import JsonStore
 
@@ -79,27 +82,45 @@ async def exchange_code(client: httpx.AsyncClient, settings: Settings, code: str
     return data
 
 
+_REFRESH_LOCKS: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = weakref.WeakKeyDictionary()
+
+
+def _fresh(tok: dict[str, Any]) -> bool:
+    return bool(tok.get("access_token")) and tok.get("expires_at", 0) - 60 > time.time()
+
+
 async def _access_token(client: httpx.AsyncClient, settings: Settings) -> str:
     store = token_store(settings)
     tok = store.read()
     if not tok.get("refresh_token"):
         raise RuntimeError("Spotify is not connected yet (Music tab on the settings page)")
-    if tok.get("expires_at", 0) - 60 > time.time() and tok.get("access_token"):
+    if _fresh(tok):
         return tok["access_token"]
-    resp = await client.post(
-        TOKEN_URL,
-        data={"grant_type": "refresh_token", "refresh_token": tok["refresh_token"], "client_id": settings.spotify_client_id},
-        timeout=20,
-    )
-    if resp.status_code != 200:
-        raise RuntimeError(f"Spotify token refresh failed ({resp.status_code}); reconnect on the Music tab")
-    new = resp.json()
-    tok["access_token"] = new["access_token"]
-    tok["expires_at"] = time.time() + int(new.get("expires_in", 3600))
-    if new.get("refresh_token"):
-        tok["refresh_token"] = new["refresh_token"]
-    store.write(tok)
-    return tok["access_token"]
+    # One renewal at a time. Spotify may hand out a new "refresh token" with each renewal and retire the old
+    # one, so two renewals racing each other could leave the saved one dead and Spotify disconnected.
+    lock = _REFRESH_LOCKS.setdefault(asyncio.get_running_loop(), asyncio.Lock())
+    async with lock:
+        tok = store.read()  # someone else may have renewed it while we waited
+        if not tok.get("refresh_token"):
+            raise RuntimeError("Spotify is not connected yet (Music tab on the settings page)")
+        if _fresh(tok):
+            return tok["access_token"]
+        resp = await client.post(
+            TOKEN_URL,
+            data={"grant_type": "refresh_token", "refresh_token": tok["refresh_token"], "client_id": settings.spotify_client_id},
+            timeout=20,
+        )
+        if resp.status_code == 429:
+            raise RateLimited("Spotify rate limit; slowing down", retry_after_seconds(resp.headers.get("Retry-After")))
+        if resp.status_code != 200:
+            raise RuntimeError(f"Spotify token refresh failed ({resp.status_code}); reconnect on the Music tab")
+        new = resp.json()
+        tok["access_token"] = new["access_token"]
+        tok["expires_at"] = time.time() + int(new.get("expires_in", 3600))
+        if new.get("refresh_token"):
+            tok["refresh_token"] = new["refresh_token"]
+        store.write(tok)
+        return tok["access_token"]
 
 
 def parse_now_playing(raw: dict[str, Any] | None) -> dict[str, Any]:
@@ -140,7 +161,7 @@ async def fetch(client: httpx.AsyncClient, settings: Settings) -> dict[str, Any]
     if resp.status_code == 401:
         raise RuntimeError("Spotify rejected the token; reconnect on the Music tab")
     if resp.status_code == 429:
-        raise RuntimeError("Spotify rate limit; slowing down")
+        raise RateLimited("Spotify rate limit; slowing down", retry_after_seconds(resp.headers.get("Retry-After")))
     resp.raise_for_status()
     return parse_now_playing(resp.json())
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import logging
 import os
@@ -73,8 +74,54 @@ async def wait_for_network(timeout: float = 120.0) -> bool:
             logged = True
         await asyncio.sleep(3)
 
+_TMP_COUNT = itertools.count()
+
 FetchFn = Callable[[], Awaitable[Any]]
 IntervalFn = Callable[[], float]
+FALLBACK_INTERVAL = 300.0   # used when a source's own timing sum goes wrong
+MAX_RATE_WAIT = 6 * 3600.0  # never wait longer than this on a service's say-so
+
+
+class RateLimited(RuntimeError):
+    """A service said "too many requests". retry_after is how long it asked us to wait (seconds), when it said."""
+
+    def __init__(self, message: str, retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def retry_after_seconds(value: Any, now: float | None = None) -> float | None:
+    """Read a Retry-After header: a number of seconds, or a date. None when it is missing or unreadable."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        return max(0.0, min(MAX_RATE_WAIT, float(text)))
+    except ValueError:
+        pass
+    try:
+        from email.utils import parsedate_to_datetime
+
+        when = parsedate_to_datetime(text)
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        return max(0.0, min(MAX_RATE_WAIT, when.timestamp() - (now if now is not None else time.time())))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def rate_limit_of(exc: BaseException) -> tuple[bool, float | None]:
+    """(was this "slow down"?, how long the service asked us to wait)."""
+    if isinstance(exc, RateLimited):
+        return True, exc.retry_after
+    response = getattr(exc, "response", None)  # httpx.HTTPStatusError
+    status = getattr(response, "status_code", None)
+    if status == 429:
+        return True, retry_after_seconds(response.headers.get("Retry-After"))
+    if status == 503:
+        wait = retry_after_seconds(response.headers.get("Retry-After"))
+        return wait is not None, wait
+    return False, None
 
 
 @dataclass
@@ -87,10 +134,13 @@ class SourceCache:
     failures: int = 0
     offline: bool = False            # the last failure looked like "no internet", not a bad API answer
     last_attempt: float | None = None
+    rate_limited: bool = False       # the last failure was the service saying "too many requests"
+    retry_after: float | None = None  # ...and this is how long it asked us to wait
     persist_path: Path | None = None  # where the last good data is kept across restarts (None = don't)
     max_age: IntervalFn | None = None  # how old the data may be before it counts as stale (None = 3 x interval)
     live: Callable[[Any], Any] | None = None  # tidies the data each time it is served (e.g. drops what has expired)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
+    _interval_warned: bool = field(default=False, repr=False)
 
     # ---- state changes ----------------------------------------------------
     def set(self, data: Any) -> None:
@@ -99,10 +149,12 @@ class SourceCache:
         self.error = None
         self.failures = 0
         self.offline = False
+        self.rate_limited, self.retry_after = False, None
         self.persist()
 
     def fail(self, exc: BaseException) -> None:
         self.offline = is_offline_error(exc)
+        self.rate_limited, self.retry_after = rate_limit_of(exc)
         self.error = OFFLINE_MESSAGE if self.offline else f"{type(exc).__name__}: {describe(exc)}"[:300]
         self.failures += 1
 
@@ -112,7 +164,7 @@ class SourceCache:
             return
         try:
             self.persist_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.persist_path.with_suffix(".tmp")
+            tmp = self.persist_path.with_name(f"{self.persist_path.name}.{os.getpid()}.{next(_TMP_COUNT)}.tmp")
             tmp.write_text(json.dumps({"fetched_at": self.fetched_at, "data": self.data}), encoding="utf-8")
             os.replace(tmp, self.persist_path)
         except (OSError, TypeError, ValueError) as exc:
@@ -141,10 +193,29 @@ class SourceCache:
     def age_seconds(self) -> float | None:
         return None if self.fetched_at is None else round(time.time() - self.fetched_at)
 
+    def safe_interval(self) -> float:
+        """The refresh interval, or a plain five minutes when working it out goes wrong (a hand-edited setting, say)."""
+        try:
+            value = float(self.interval())
+            if value != value or value <= 0:  # NaN or nonsense
+                raise ValueError(f"bad interval {value!r}")
+            return value
+        except Exception as exc:  # noqa: BLE001 - a bad number must never stop the refreshing
+            if not self._interval_warned:
+                self._interval_warned = True
+                log.warning("%s: could not work out the refresh time (%s); using %d minutes", self.name, describe(exc), FALLBACK_INTERVAL // 60)
+            return FALLBACK_INTERVAL
+
     @property
     def stale(self) -> bool:
         age = self.age_seconds
-        return age is not None and age > (self.max_age() if self.max_age else 3 * self.interval())
+        if age is None:
+            return False
+        try:
+            limit = float(self.max_age()) if self.max_age else 3 * self.safe_interval()
+        except Exception:  # noqa: BLE001 - the health check must always answer
+            limit = 3 * self.safe_interval()
+        return age > limit
 
     def envelope(self) -> dict[str, Any]:
         return {
@@ -190,19 +261,46 @@ async def refresh_once(cache: SourceCache, fetch: FetchFn) -> None:
 
 
 def next_interval(cache: SourceCache) -> float:
-    """Seconds until the next attempt: the normal interval, a short fixed retry while offline, or backoff after API errors."""
-    interval = cache.interval()
+    """Seconds until the next attempt.
+
+    Normally the source's own interval. While offline: a short fixed retry, to notice the internet coming back.
+    After "too many requests": longer and longer waits (never shorter than the service asked for).
+    After any other error: a quick retry that backs off to the normal interval.
+    """
+    interval = cache.safe_interval()
     if cache.error and cache.offline:
-        interval = min(interval, 10.0 if cache.failures < 4 else 30.0)  # notice the internet coming back quickly
+        interval = min(interval, 10.0 if cache.failures < 4 else 30.0)
+    elif cache.error and cache.rate_limited:
+        step = max(60.0, min(interval, 300.0)) * (2 ** min(max(cache.failures, 1) - 1, 6))  # 1-5 min, doubling
+        interval = min(MAX_RATE_WAIT, max(cache.retry_after or 0.0, min(3600.0, max(step, interval))))
     elif cache.error:
         interval = min(interval, 10 * (2 ** min(cache.failures - 1, 5)))  # 10s, 20s, 40s ... up to ~5 min
     return max(5.0, interval)
 
 
-async def run_poller(cache: SourceCache, fetch: FetchFn, wait_network: bool = True) -> None:
-    """Refresh forever. Waits for the network before the very first fetch; retries fast while offline."""
+def first_wait(cache: SourceCache, now: float | None = None) -> float:
+    """How long a restarted poller may sit on the data it already has before fetching again."""
+    if cache.data is None or cache.error or cache.fetched_at is None:
+        return 0.0
+    age = (now if now is not None else time.time()) - cache.fetched_at
+    return max(0.0, cache.safe_interval() - max(0.0, age))
+
+
+async def run_poller(cache: SourceCache, fetch: FetchFn, wait_network: bool = True, first_delay: float = 0.0) -> None:
+    """Refresh forever. Waits for the network before the very first fetch; retries fast while offline.
+
+    first_delay: wait this long before the first fetch (used after a settings save, when this source's
+    settings did not change and its data is still fresh, so saving one card does not re-ask every service).
+    """
+    if first_delay > 0:
+        await asyncio.sleep(first_delay)
     if wait_network:
         await wait_for_network()
     while True:
         await refresh_once(cache, fetch)
-        await asyncio.sleep(next_interval(cache))
+        try:
+            pause = next_interval(cache)
+        except Exception as exc:  # noqa: BLE001 - this loop must outlive any one bad sum
+            log.warning("%s: could not work out the next refresh (%s); trying again in 5 minutes", cache.name, describe(exc))
+            pause = FALLBACK_INTERVAL
+        await asyncio.sleep(pause)

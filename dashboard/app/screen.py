@@ -14,6 +14,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from .config import ROOT, Settings
+from .procs import stop_process
 
 log = logging.getLogger("dashboard")
 _HHMM = re.compile(r"^(\d{1,2}):(\d{2})$")
@@ -77,11 +78,13 @@ async def run_screen(state: DisplayState, action: str) -> tuple[bool, str]:
             state.last_result = f"{script.name} not found"
             state.available = False
             return False, state.last_result
+        proc = None
         try:
             proc = await asyncio.create_subprocess_exec(
-                "bash", str(script), action, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
+                "bash", str(script), action, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+                start_new_session=True,  # its own group, so a stuck script can be stopped with everything it started
             )
-            out, _ = await asyncio.wait_for(proc.communicate(), timeout=40)
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout=SCRIPT_TIMEOUT)
             text = (out or b"").decode(errors="replace").strip()
             ok = proc.returncode == 0
             state.available = proc.returncode != 2
@@ -89,9 +92,17 @@ async def run_screen(state: DisplayState, action: str) -> tuple[bool, str]:
             if ok:
                 state.mode = action
             return ok, state.last_result
-        except (asyncio.TimeoutError, OSError) as exc:
+        except asyncio.TimeoutError:
+            await stop_process(proc)  # don't leave it running: the next try would fight it for the screen
+            state.last_result = f"the screen script did not finish within {SCRIPT_TIMEOUT:.0f} seconds and was stopped"
+            return False, state.last_result
+        except OSError as exc:
             state.last_result = f"{type(exc).__name__}: {exc}"
             return False, state.last_result
+        except asyncio.CancelledError:
+            if proc is not None:
+                await asyncio.shield(stop_process(proc))
+            raise
 
 
 # ---- dashboard window (desktop mode = the window is closed) ---------------------------------
@@ -260,7 +271,8 @@ def set_autostart(enabled: bool, port: int, home: Path | None = None) -> str:
     return f"dashboard will open at login ({how})" if enabled else f"dashboard will not open at login ({how} entry removed; the launcher still works)"
 
 
-RETRY_SECONDS = 300  # a failed screen command is tried again this often until it works
+RETRY_SECONDS = 300
+SCRIPT_TIMEOUT = 40.0  # seconds the screen script may take  # a failed screen command is tried again this often until it works
 
 
 async def schedule_step(state: DisplayState, settings: Settings, now: float | None = None) -> None:

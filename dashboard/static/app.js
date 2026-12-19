@@ -1358,6 +1358,7 @@
   // codec, then an init segment, then fragments), which plays straight into a <video> via Media
   // Source Extensions. Battery cameras are only streamed while they are awake (their motion sensor
   // woke them), for at most the pop-up time, so the dashboard never keeps an Argus from sleeping.
+  const CAM_BUFFER_MAX = 30, CAM_BUFFER_KEEP = 15, CAM_QUEUE_MAX = 300;  // seconds of video kept; chunks waiting
   class CamPlayer {
     constructor(video, url, onState) { this.video = video; this.url = url; this.onState = onState || (() => {}); this.wanted = false; this.retry = 2000; }
     start() { this.wanted = true; this.connect(); }
@@ -1396,14 +1397,30 @@
     }
     pump() {
       const sb = this.sb, v = this.video;
-      if (!sb || sb.updating || !this.queue.length) return;
-      try { sb.appendBuffer(this.queue.shift()); } catch (err) { this.queue.length = 0; return; }
+      if (!sb || sb.updating) return;
+      // Tidy up first: the buffer can only be trimmed while it is idle, which it never is right after a chunk
+      // goes in. Trimming here (the "updateend" that follows calls pump again) keeps a long viewing from
+      // filling the browser's memory until the picture stops.
+      if (v.buffered.length) {
+        const start = v.buffered.start(0), end = v.buffered.end(v.buffered.length - 1);
+        if (end - start > CAM_BUFFER_MAX) {
+          try { sb.remove(start, end - CAM_BUFFER_KEEP); return; } catch (err) { /* carry on and append */ }
+        }
+      }
+      if (this.queue.length > CAM_QUEUE_MAX) this.queue.splice(0, this.queue.length - CAM_QUEUE_MAX);  // fell far behind: skip ahead
+      if (!this.queue.length) return;
+      const chunk = this.queue.shift();
+      try { sb.appendBuffer(chunk); } catch (err) {
+        if (err && err.name === "QuotaExceededError" && v.buffered.length) {  // full: make room and try this chunk again
+          this.queue.unshift(chunk);
+          try { sb.remove(v.buffered.start(0), Math.max(v.buffered.start(0) + 1, v.currentTime - 2)); } catch (e2) { this.queue.length = 0; }
+        } else this.queue.length = 0;
+        return;
+      }
       if (v.buffered.length) {
         const end = v.buffered.end(v.buffered.length - 1);
         if (end - v.currentTime > 2.5) v.currentTime = Math.max(0, end - 0.5);  // stay near live
         if (v.paused) v.play().catch(() => {});
-        const start = v.buffered.start(0);
-        if (end - start > 30 && !sb.updating) setTimeout(() => { try { if (!sb.updating) sb.remove(start, end - 15); } catch (err) { /* ignore */ } }, 0);
       }
     }
     teardown() {

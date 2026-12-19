@@ -27,6 +27,7 @@ from urllib.parse import quote
 import httpx
 
 from .config import ROOT
+from .procs import stop_process
 from .userservice import UserService, home
 
 SERVICE_NAME = "globe"
@@ -125,6 +126,8 @@ class Installer:
         self.finished = 0.0
         self.exit_code: int | None = None
         self.on_done = None  # async callback(exit_code)
+        self.max_seconds = 90 * 60.0    # an install may take this long in all...
+        self.quiet_seconds = 20 * 60.0  # ...and may print nothing for this long (a stuck download prints nothing)
 
     @property
     def running(self) -> bool:
@@ -143,6 +146,7 @@ class Installer:
 
     async def _run(self) -> None:
         code = 1
+        proc = None
         try:
             if self.mock:
                 for line in self.mock_lines:
@@ -152,12 +156,30 @@ class Installer:
             else:
                 proc = await asyncio.create_subprocess_exec(
                     *self.command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
-                    env={**os.environ, "HOME": str(home())},
+                    env={**os.environ, "HOME": str(home())}, start_new_session=True,
                 )
                 assert proc.stdout is not None
-                async for raw in proc.stdout:
+                deadline = time.time() + self.max_seconds
+                while True:
+                    try:  # a download that hangs prints nothing: give up after a quiet spell or when the time is up
+                        raw = await asyncio.wait_for(proc.stdout.readline(), timeout=max(1.0, min(self.quiet_seconds, deadline - time.time())))
+                    except asyncio.TimeoutError:
+                        late = time.time() >= deadline
+                        self.lines.append(f"install stopped: {'it took longer than ' + str(round(self.max_seconds / 60)) + ' minutes' if late else 'nothing happened for ' + str(round(self.quiet_seconds / 60)) + ' minutes'}. Check the internet connection and try again.")
+                        await stop_process(proc)
+                        break
+                    except ValueError:  # one enormous line (a progress bar): skip it
+                        continue
+                    if not raw:
+                        break
                     self.lines.append(raw.decode("utf-8", "replace").rstrip())
                 code = await proc.wait()
+                if code is None or code < 0:
+                    code = 1
+        except asyncio.CancelledError:  # the server is stopping: don't leave the installer behind
+            if proc is not None:
+                await asyncio.shield(stop_process(proc))
+            raise
         except Exception as exc:  # noqa: BLE001 - show the reason on the page
             self.lines.append(f"install failed: {exc}")
             code = 1

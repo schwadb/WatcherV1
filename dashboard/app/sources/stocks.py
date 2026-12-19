@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from ..cache import describe
+from ..cache import RateLimited, describe, retry_after_seconds
 from ..config import Settings
 
 API = "https://finnhub.io/api/v1/quote"
@@ -79,7 +79,7 @@ async def fetch(client: httpx.AsyncClient, settings: Settings) -> dict[str, Any]
         if resp.status_code == 401:
             raise RuntimeError("Finnhub rejected the API key (check FINNHUB_API_KEY in .env)")
         if resp.status_code == 429:
-            raise RuntimeError("Finnhub rate limit hit; try fewer symbols or a longer refresh")
+            raise RateLimited("Finnhub rate limit hit; try fewer symbols or a longer refresh", retry_after_seconds(resp.headers.get("Retry-After")))
         resp.raise_for_status()
         return parse_quote(symbol, name, resp.json())
 
@@ -91,5 +91,9 @@ async def fetch(client: httpx.AsyncClient, settings: Settings) -> dict[str, Any]
         else:
             quotes.append(result)
     if not quotes:
+        limited = [r for r in results if isinstance(r, RateLimited)]
+        if limited:  # tell the refresh loop to slow down rather than retry in ten seconds
+            waits = [r.retry_after for r in limited if r.retry_after is not None]
+            raise RateLimited("; ".join(errors), max(waits) if waits else None)
         raise RuntimeError("; ".join(errors))
     return {"market_open": market_open(), "quotes": quotes, "errors": errors}

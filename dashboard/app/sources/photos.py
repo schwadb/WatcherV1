@@ -4,8 +4,11 @@ from __future__ import annotations
 import asyncio
 import json
 import hashlib
+import itertools
 import logging
 import os
+import threading
+import time
 from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -17,6 +20,8 @@ from ..config import Settings
 
 log = logging.getLogger("dashboard")
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+_SCAN_LOCK = threading.Lock()  # one scan at a time: two at once would shrink the same photo twice and trip over each other's files
+_TMP_COUNT = itertools.count()
 
 
 def photo_id(path: Path, root: Path) -> str:
@@ -33,7 +38,7 @@ def resize_into_cache(src: Path, dest: Path, max_size: int) -> tuple[int, int]:
         if im.mode not in ("RGB", "L"):
             im = im.convert("RGB")
         dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(f"{dest.stem}.{os.getpid()}.tmp")
+        tmp = dest.with_name(f"{dest.stem}.{os.getpid()}.{next(_TMP_COUNT)}.tmp")
         im.save(tmp, "JPEG", quality=85, optimize=True)
         tmp.replace(dest)
         return im.size
@@ -162,12 +167,17 @@ def load_meta(cache_dir: Path) -> dict[str, Any]:
 
 def save_meta(cache_dir: Path, data: dict[str, Any]) -> None:
     cache_dir.mkdir(parents=True, exist_ok=True)
-    tmp = cache_dir / f"photo-meta.{os.getpid()}.tmp"
+    tmp = cache_dir / f"photo-meta.{os.getpid()}.{next(_TMP_COUNT)}.tmp"
     tmp.write_text(json.dumps(data), encoding="utf-8")
     tmp.replace(cache_dir / "photo-meta.json")
 
 
 def scan(settings: Settings) -> dict[str, Any]:
+    with _SCAN_LOCK:
+        return _scan(settings)
+
+
+def _scan(settings: Settings) -> dict[str, Any]:
     folder = settings.photo_dir
     cache = settings.cache_dir
     max_size = int(settings.cfg["photos"]["max_size"])
@@ -216,6 +226,12 @@ def scan(settings: Settings) -> dict[str, Any]:
         for cached in cache.glob("*.jpg"):
             if cached.stem not in wanted_ids:
                 cached.unlink(missing_ok=True)
+        for leftover in cache.glob("*.tmp"):  # half-written files from a power cut
+            try:
+                if time.time() - leftover.stat().st_mtime > 3600:
+                    leftover.unlink(missing_ok=True)
+            except OSError:
+                pass
     # The order is the TV's job: it deals the photos like a deck of cards (each one once before any
     # repeats, today's memories first), so a rescan every few minutes never restarts the show.
     paintings = []

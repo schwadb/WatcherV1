@@ -11,6 +11,7 @@ import json
 import math
 from functools import partial
 import io
+import itertools
 import logging
 import os
 import re
@@ -19,6 +20,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from datetime import datetime, timezone
@@ -223,31 +225,39 @@ async def photos_upload(request: Request, files: list[UploadFile]):
         if ext in (".heic", ".heif") and not HEIC_SUPPORTED:
             rejected.append({"name": name, "reason": "iPhone HEIC photos aren't supported on this Pi. Export it as JPEG, or set the iPhone camera to 'Most Compatible'."})
             continue
-        try:
-            with Image.open(io.BytesIO(data)) as im:
-                im.verify()
-        except Exception:  # noqa: BLE001
-            rejected.append({"name": name, "reason": "That file isn't a readable photo."})
-            continue
-        try:
-            if ext in (".heic", ".heif"):
-                target = folder / (Path(_safe_name(name)).stem + ".jpg")
-                with Image.open(io.BytesIO(data)) as im:
-                    from PIL import ImageOps
-
-                    im = ImageOps.exif_transpose(im) or im
-                    exif = im.info.get("exif")
-                    im.convert("RGB").save(target, "JPEG", quality=92, **({"exif": exif} if exif else {}))  # keep date + place
-            else:
-                target = folder / _safe_name(name)
-                target.write_bytes(data)
-            saved.append(target.name)
-        except Exception as exc:  # noqa: BLE001
-            rejected.append({"name": name, "reason": f"Could not save: {exc}"})
+        target_name, reason = await asyncio.to_thread(_store_upload, folder, name, ext, data)  # image work off the main loop
+        if target_name:
+            saved.append(target_name)
+        else:
+            rejected.append({"name": name, "reason": reason})
     if saved and "photos" in request.app.state.sources:
         cache, fetch = request.app.state.sources["photos"]
         await refresh_once(cache, fetch)
     return {"saved": saved, "rejected": rejected}
+
+
+def _store_upload(folder: Path, name: str, ext: str, data: bytes) -> tuple[str | None, str | None]:
+    """Check one uploaded photo and save it. Returns (saved file name, None) or (None, why not)."""
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            im.verify()
+    except Exception:  # noqa: BLE001
+        return None, "That file isn't a readable photo."
+    try:
+        if ext in (".heic", ".heif"):
+            target = folder / (Path(_safe_name(name)).stem + ".jpg")
+            with Image.open(io.BytesIO(data)) as im:
+                from PIL import ImageOps
+
+                im = ImageOps.exif_transpose(im) or im
+                exif = im.info.get("exif")
+                im.convert("RGB").save(target, "JPEG", quality=92, **({"exif": exif} if exif else {}))  # keep date + place
+        else:
+            target = folder / _safe_name(name)
+            target.write_bytes(data)
+        return target.name, None
+    except Exception as exc:  # noqa: BLE001
+        return None, f"Could not save: {exc}"
 
 
 @router.delete("/api/photos/{name}")
@@ -951,7 +961,17 @@ def _settings_text_ok(text: str, clean: dict[str, Any], sections: set[str]) -> b
     return True
 
 
+_CONFIG_LOCK = threading.RLock()  # one change to config.yaml / .env at a time, whoever asks
+_TMP_COUNT = itertools.count()
+
+
 def write_config(path: Path, clean: dict[str, Any]) -> None:
+    """Merge the edited keys into config.yaml (one writer at a time, so two saves can't undo each other)."""
+    with _CONFIG_LOCK:
+        _write_config(path, clean)
+
+
+def _write_config(path: Path, clean: dict[str, Any]) -> None:
     """Merge the edited keys into config.yaml, keeping the file's comments.
 
     The new file is read back before it replaces the old one. If it would not read correctly, the settings are
@@ -996,9 +1016,15 @@ def write_config(path: Path, clean: dict[str, Any]) -> None:
                 shutil.copyfile(path, path.with_name(path.name + ".bak"))  # the last file known to read correctly
         except (OSError, plain_yaml.YAMLError):
             pass
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{next(_TMP_COUNT)}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 _SECRET_BAD = re.compile(r"""[\s#'"`\\]|\$\{""")
@@ -1030,11 +1056,22 @@ def secret_problem(key: str, value: str, remote_access: bool = False) -> str | N
 def save_secret(key: str, value: str) -> None:
     """Write one NAME=value line to .env (kept private to this account) and use it right away."""
     env_path = ROOT / ".env"
-    if not env_path.exists():
-        env_path.write_text("", encoding="utf-8")
-    set_key(str(env_path), key, value.strip(), quote_mode="never")
-    keep_private(env_path)
-    os.environ[key] = value.strip()
+    with _CONFIG_LOCK:
+        if not env_path.exists():
+            env_path.write_text("", encoding="utf-8")
+        set_key(str(env_path), key, value.strip(), quote_mode="never")
+        keep_private(env_path)
+        os.environ[key] = value.strip()
+
+
+def clear_secret(key: str) -> None:
+    """Take one NAME=value line out of .env and stop using it."""
+    env_path = ROOT / ".env"
+    with _CONFIG_LOCK:
+        if env_path.exists():
+            unset_key(str(env_path), key)
+            keep_private(env_path)
+        os.environ.pop(key, None)
 
 
 def keep_private(path: Path, mode: int = 0o600) -> None:
@@ -1057,8 +1094,14 @@ async def settings_get(request: Request):
         "config_path": str(settings.config_path),
         "config_version": settings.version,
         "timezones": sorted(t for t in available_timezones() if t.startswith(("America/", "Pacific/Honolulu", "Europe/", "Australia/", "Asia/"))),
-        "warnings": settings.errors,
+        "warnings": _warnings(request, settings),
     }
+
+
+def _warnings(request: Request, settings: Settings) -> list[str]:
+    """Problems with the settings file, plus a note when the last change could not be applied."""
+    problem = getattr(request.app.state, "reload_problem", "")
+    return [*settings.errors, *([problem] if problem else [])]
 
 
 @router.put("/api/settings")
@@ -1080,28 +1123,26 @@ async def settings_put(request: Request):
                 errors.append(problem)
     if errors:
         return JSONResponse({"ok": False, "errors": errors}, status_code=422)
-    if clean:
-        await asyncio.to_thread(write_config, settings.config_path, clean)
-    autostart_note = None
-    if "display" in clean:
-        autostart_note = await asyncio.to_thread(set_autostart, clean["display"]["start_at_login"], int(settings.cfg["server"]["port"]))
-    changed_secrets = []
-    for key, value in secrets_in.items():
-        value = str(value or "")
-        if not value:
-            continue  # blank = unchanged
-        if value == "__clear__":
-            if env_path.exists():
-                unset_key(str(env_path), key)
-                keep_private(env_path)
-            os.environ.pop(key, None)
-        else:
-            save_secret(key, value)
-        changed_secrets.append(key)
     from .main import reload_sources  # late import: main imports this module
 
-    new_settings = await reload_sources(request.app)
-    resp = JSONResponse({"ok": True, "config_version": new_settings.version, "changed_secrets": changed_secrets, "warnings": new_settings.errors, "autostart": autostart_note})
+    async with request.app.state.save_lock:  # two people saving at once take turns
+        if clean:
+            await asyncio.to_thread(write_config, settings.config_path, clean)
+        autostart_note = None
+        if "display" in clean:
+            autostart_note = await asyncio.to_thread(set_autostart, clean["display"]["start_at_login"], int(settings.cfg["server"]["port"]))
+        changed_secrets = []
+        for key, value in secrets_in.items():
+            value = str(value or "")
+            if not value:
+                continue  # blank = unchanged
+            if value == "__clear__":
+                await asyncio.to_thread(clear_secret, key)
+            else:
+                await asyncio.to_thread(save_secret, key, value)
+            changed_secrets.append(key)
+        new_settings = await reload_sources(request.app)
+    resp = JSONResponse({"ok": True, "config_version": new_settings.version, "changed_secrets": changed_secrets, "warnings": _warnings(request, new_settings), "autostart": autostart_note})
     if "DASHBOARD_PIN" in changed_secrets and new_settings.pin:  # a new PIN signs everyone out; keep the person who set it signed in
         request.app.state.auth.give_cookie(resp, request)
     return resp
@@ -1264,7 +1305,7 @@ async def tunnel_get(request: Request):
     require_pin(request)
     settings = _settings(request)
     info = {"installed": False, "binary": "", "version": ""} if settings.mock else await asyncio.to_thread(globe.script_status, tunnel.SCRIPT, {"installed": tunnel.installed(), "binary": tunnel.binary(), "version": ""})
-    svc = tunnel.status()
+    svc = await asyncio.to_thread(tunnel.status)
     return {
         **info, "autostart": svc["enabled"], "service_running": svc["running"], "connected": await tunnel.connected(),
         "token_set": bool(settings.tunnel_token), "hostname": (settings.cfg.get("remote") or {}).get("hostname") or "",
@@ -1314,7 +1355,7 @@ async def tunnel_autostart(request: Request):
         return {"ok": True, "message": tunnel.remove(), "autostart": False}
     _need_remote_pin(settings)
     try:
-        message = tunnel.start(settings.tunnel_token)
+        message = await asyncio.to_thread(tunnel.start, settings.tunnel_token)
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(422, str(exc))
     return {"ok": True, "message": message, "autostart": True}
@@ -1329,7 +1370,7 @@ async def globe_app(request: Request):
     settings = request.app.state.settings
     port = _globe_port(settings)
     info = {"dir": str(globe.install_dir()), "installed": False, "node": "", "node_version": ""} if settings.mock else await asyncio.to_thread(globe.script_status)
-    svc = globe.status()
+    svc = await asyncio.to_thread(globe.status)
     reachable = await _globe_probe(port)
     _globe_status.update(checked=time.monotonic(), reachable=reachable, port=port)
     return {
@@ -1361,7 +1402,7 @@ async def globe_autostart(request: Request):
     if not body.get("on"):
         return {"ok": True, "message": globe.remove(), "autostart": False}
     try:
-        message = globe.start(None, _globe_port(settings))
+        message = await asyncio.to_thread(globe.start, None, _globe_port(settings))
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(422, str(exc))
     _globe_status["checked"] = 0.0

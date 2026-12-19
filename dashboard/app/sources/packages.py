@@ -172,8 +172,11 @@ async def fetch(client: httpx.AsyncClient | None, settings: Settings, fixture: P
     elif active and settings.track17_key and client is not None:
         parsed = await track_info(client, settings.track17_key, active)
     if parsed or any(p.get("done") for p in items):
-        merged = merge(items, parsed, now)
-        if merged != items:
-            st.write({"items": merged})
-        items = merged
+        # The look-up above can take a while. A package added or removed from the phone in the meantime must
+        # survive, so the fresh results are folded into the list as it is NOW, under the file's lock.
+        def fold(current: dict[str, Any]) -> dict[str, Any]:
+            return {**(current or {}), "items": merge((current or {}).get("items") or [], parsed, now)}
+
+        if merge(items, parsed, now) != items or ((st.read() or {}).get("items") or []) != items:
+            items = (await st.update(fold)).get("items") or []
     return summary(settings, items)

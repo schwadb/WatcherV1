@@ -71,6 +71,26 @@ security and operations).
 - Not done: the chime still plays at night for a new warning. That is left on purpose,
   since a tornado warning at 2 AM is when a chime matters most.
 
+**19 December 2026: the reliability list (R1 to R9) is done.**
+
+- R1: saving a card no longer makes every source ask its service again. Only the
+  sources whose own settings changed are fetched straight away; the rest keep their
+  data and their place in the queue.
+- R2: only one photo scan runs at a time, and half-written files are cleaned up.
+- R3: a package added from the phone while the tracking look-up is running is kept.
+- R4, R8: a save builds the new set-up fully before the old one is stopped. If it can't
+  be used, the dashboard keeps running on the settings it had and says so on the
+  settings page. Two saves at the same moment take turns.
+- R5: when a service says "too many requests" the dashboard waits as long as it was
+  asked to, or doubles its wait up to an hour. It used to retry every 10 seconds.
+- R6: Spotify's sign-in is renewed by one request at a time.
+- R7: a screen script or add-on install that hangs is stopped (with everything it
+  started) and the settings page says why. Photo uploads and service checks no longer
+  hold up the rest of the dashboard while they work.
+- R9: the camera view trims its video buffer, so a long viewing no longer freezes.
+- Also: a refresh time that can't be worked out (a hand-edited setting) falls back to
+  five minutes instead of stopping that source.
+
 Answers to the open questions: remote access is off; the TV is an LCD/LED Toshiba, so
 burn-in is not a concern; the family features wanted are chores and adding events.
 

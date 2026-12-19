@@ -836,5 +836,188 @@ _ev0 = _sb["football/nfl"]["events"][0]
 _tbd = json.loads(json.dumps(_ev0)); _tbd["competitions"][0]["timeValid"] = False
 check("scores: a game whose start time is not set yet is marked, so the card never says 12:00 AM", _scores.parse_game(_tbd, set())["time_tbd"] is True and _scores.parse_game(_ev0, set())["time_tbd"] is False)
 
+# ---- staying up: rate limits, saves that can't half-apply, files that can't be half-written -----------
+import httpx as _hx  # noqa: E402
+import threading as _thr  # noqa: E402
+from app import main as _main, store as _store, procs as _procs  # noqa: E402
+check("rate limit: Retry-After is read as seconds or as a date, and nonsense is ignored",
+      _sc.retry_after_seconds("120") == 120 and _sc.retry_after_seconds("") is None and _sc.retry_after_seconds("soon") is None
+      and _sc.retry_after_seconds("Fri, 18 Dec 2026 12:10:00 GMT", now=datetime(2026, 12, 18, 12, 0, tzinfo=_utc).timestamp()) == 600
+      and _sc.retry_after_seconds("999999999") == _sc.MAX_RATE_WAIT)
+def _http_error(status, headers=None):
+    req = _hx.Request("GET", "https://example.com/x?key=secret")
+    return _hx.HTTPStatusError("boom", request=req, response=_hx.Response(status, headers=headers or {}, request=req))
+_rl = _sc.SourceCache("news", lambda: 600.0)
+_rl.fail(_http_error(429, {"Retry-After": "1800"}))
+_w1 = _sc.next_interval(_rl)
+_rl2 = _sc.SourceCache("nowplaying", lambda: 10.0)
+_waits = []
+for _ in range(8):
+    _rl2.fail(_sc.RateLimited("slow down"))
+    _waits.append(_sc.next_interval(_rl2))
+_rl3 = _sc.SourceCache("x", lambda: 600.0); _rl3.fail(_http_error(500))
+_rl4 = _sc.SourceCache("x", lambda: 600.0); _rl4.fail(_http_error(503, {"Retry-After": "900"}))
+check("rate limit: the wait a service asks for is honoured, and without one the waits double up to an hour (it used to retry in 10 seconds)",
+      _w1 == 1800 and _waits[:4] == [60, 120, 240, 480] and _waits[-1] == 3600 and _sc.next_interval(_rl3) == 10 and _sc.next_interval(_rl4) == 900)
+if not checks[-1]: print("   ", _w1, _waits, _sc.next_interval(_rl3), _sc.next_interval(_rl4))
+_rl.set({"ok": 1})
+check("rate limit: one good answer puts the source back on its normal timing", _sc.next_interval(_rl) == 600 and not _rl.rate_limited)
+_bad = _sc.SourceCache("weather", lambda: 1 / 0); _bad.set({"a": 1})
+check("cache: a refresh time that can't be worked out falls back to five minutes instead of stopping the source or the health check",
+      _sc.next_interval(_bad) == 300 and _bad.stale is False and _bad.summary()["ok"] is True)
+_bad2 = _sc.SourceCache("weather", lambda: 600.0); _bad2.max_age = lambda: 1 / 0; _bad2.set({}); _bad2.fetched_at = _time.time() - 5000
+check("cache: a broken age limit falls back to the usual one", _bad2.stale is True)
+_fw = _sc.SourceCache("news", lambda: 600.0)
+_none = _sc.first_wait(_fw)
+_fw.set({}); _fw.fetched_at = 1000.0
+check("cache: a restarted source with fresh data waits out the rest of its interval; one with none, or with an error, fetches now",
+      _none == 0 and _sc.first_wait(_fw, now=1200.0) == 400 and _sc.first_wait(_fw, now=5000.0) == 0 and (_fw.fail(ValueError("x")) or _sc.first_wait(_fw, now=1200.0)) == 0)
+async def _poll_twice():
+    seen = []
+    c = _sc.SourceCache("t", lambda: 1 / 0)
+    async def fetch():
+        seen.append(_time.time()); return {}
+    task = _aio.ensure_future(_sc.run_poller(c, fetch, wait_network=False, first_delay=0.3))
+    await _aio.sleep(0.15); early = len(seen)
+    await _aio.sleep(0.4); later = len(seen)
+    alive = not task.done()
+    task.cancel()
+    return early, later, alive
+check("cache: the refresh loop waits when told to and survives a broken timing sum", _aio.run(_poll_twice()) == (0, 1, True))
+
+_Sg = lambda **over: type("S", (), {"cfg": {"location": {"lat": 1}, "units": "imperial", "clock": {}, "panels": {}, "pages": {}, "news": {"feeds": ["a"]}, "weather": {"alerts": True}, "display": {"x": 1}, **over.get("cfg", {})},
+                                    "mock": False, "finnhub_key": over.get("key", "k1"), "ics_url": "", "spotify_client_id": "", "track17_key": ""})()  # noqa: E731
+check("settings save: a source is only re-fetched when a setting it reads has changed",
+      _main.source_signature("news", _Sg()) == _main.source_signature("news", _Sg(cfg={"display": {"x": 2}}))
+      and _main.source_signature("news", _Sg()) != _main.source_signature("news", _Sg(cfg={"news": {"feeds": ["b"]}}))
+      and _main.source_signature("weather", _Sg()) != _main.source_signature("weather", _Sg(cfg={"location": {"lat": 2}}))
+      and _main.source_signature("stocks", _Sg()) != _main.source_signature("stocks", _Sg(key="k2"))
+      and _main.source_signature("news", _Sg()) == _main.source_signature("news", _Sg(key="k2")))
+def _src(data=None, at=None, error=None, limited=False, attempt=None):
+    c = _sc.SourceCache("s", lambda: 600.0); c.data, c.fetched_at, c.error, c.rate_limited, c.last_attempt = data, at, error, limited, attempt
+    c.failures = 1 if error else 0
+    return (c, None)
+_new = {n: _src() for n in ("same", "changed", "empty", "limited", "added")}
+_old = {"same": _src({"v": 1}, 1000.0), "changed": _src({"v": 2}, 1000.0), "empty": _src(), "limited": _src({"v": 3}, 500.0, "RateLimited: slow", True, 1100.0)}
+_delays = _main.carry_over(_new, _old, {"same": "a", "changed": "b2", "empty": "c", "limited": "d", "added": "e"}, {"same": "a", "changed": "b1", "empty": "c", "limited": "d"}, now=1200.0)
+check("settings save: unchanged sources keep their data and their place in the queue; changed ones fetch now; a rate-limited one keeps waiting",
+      _delays == {"same": 400.0, "limited": 500.0} and _new["same"][0].data == {"v": 1} and _new["changed"][0].data == {"v": 2} and _new["empty"][0].data is None and _new["added"][0].data is None)
+if not checks[-1]: print("   ", _delays)
+
+async def _bad_reload():
+    from types import SimpleNamespace
+    old_settings = SimpleNamespace(version=7, errors=[])
+    tasks_before = [_aio.ensure_future(_aio.sleep(30))]
+    app = SimpleNamespace(state=SimpleNamespace(reload_lock=_aio.Lock(), settings=old_settings, sources={"a": 1}, tasks=tasks_before, reload_problem="", client=None, signatures={}))
+    real = _main.build_sources
+    _main.build_sources = lambda *a, **k: 1 / 0
+    try:
+        got = await _main.reload_sources(app)
+    finally:
+        _main.build_sources = real
+    still = not tasks_before[0].cancelled() and not tasks_before[0].done()
+    tasks_before[0].cancel()
+    return got is old_settings, still, app.state.sources == {"a": 1}, "could not be applied" in app.state.reload_problem
+_cfg_before = _os.environ.get("DASHBOARD_CONFIG")
+_os.environ["DASHBOARD_CONFIG"] = str(ROOT / "config.example.yaml")
+import logging as _lg  # noqa: E402
+_lg.getLogger("dashboard").setLevel(_lg.CRITICAL)
+check("settings save: if the new settings can't be applied the dashboard keeps running on the old ones and says so (it used to be left with nothing refreshing)", _aio.run(_bad_reload()) == (True, True, True, True))
+_lg.getLogger("dashboard").setLevel(_lg.INFO)
+if _cfg_before is None: _os.environ.pop("DASHBOARD_CONFIG")
+else: _os.environ["DASHBOARD_CONFIG"] = _cfg_before
+
+_stdir = Path(_tmp.mkdtemp())
+async def _two_writers():
+    a, b = _store.JsonStore(_stdir / "list.json", {"items": []}), _store.JsonStore(_stdir / "list.json", {"items": []})
+    async def add(st, v):
+        async with _store.lock_for(st.path):
+            data = st.read(); await _aio.sleep(0.01); data["items"].append(v); st.write(data)
+    await _aio.gather(*(add(a if i % 2 else b, i) for i in range(20)))
+    return sorted(a.read()["items"]) == list(range(20)), _store.lock_for(a.path) is _store.lock_for(b.path)
+check("store: two stores for the same file share one lock, so neither writer loses the other's change", _aio.run(_two_writers()) == (True, True))
+check("store: files are written whole, kept private, and no temporary file is left behind",
+      [f.name for f in _stdir.iterdir()] == ["list.json"] and (_stdir / "list.json").stat().st_mode & 0o777 == 0o600)
+
+_pkdir = Path(_tmp.mkdtemp()); (_pkdir / "data").mkdir()
+_PKS = type("S", (), {"data_dir": _pkdir / "data", "track17_key": "k", "mock": False, "timezone": "America/Chicago", "root": _pkdir})()
+_pk.store(_PKS).write({"items": [{"number": "AAA111", "label": "first", "done": False, "added": "2026-12-01T00:00:00+00:00"}]})
+async def _slow_track(client, key, numbers):
+    await _pk.store(_PKS).update(lambda d: {"items": [*d["items"], {"number": "BBB222", "label": "added meanwhile", "done": False, "added": "2026-12-18T00:00:00+00:00"}]})
+    return {"AAA111": {"number": "AAA111", "status": "In transit", "carrier": "UPS"}}
+_real_track = _pk.track_info; _pk.track_info = _slow_track
+try:
+    _pkout = _aio.run(_pk.fetch(object(), _PKS))
+finally:
+    _pk.track_info = _real_track
+_pkfile = [i["number"] for i in _pk.store(_PKS).read()["items"]]
+check("packages: a package added from the phone while the tracking look-up is running is not lost", _pkfile == ["AAA111", "BBB222"] and len(_pkout["items"]) == 2)
+if not checks[-1]: print("   ", _pkfile, _pkout)
+
+_spdir = Path(_tmp.mkdtemp()); (_spdir / "data").mkdir()
+_SPS = type("S", (), {"data_dir": _spdir / "data", "spotify_client_id": "cid", "root": _spdir})()
+spotify.token_store(_SPS).write({"access_token": "old", "refresh_token": "r0", "expires_at": 0})
+class _TokClient:
+    calls = 0
+    async def post(self, url, data=None, timeout=None):
+        _TokClient.calls += 1
+        n = _TokClient.calls
+        await _aio.sleep(0.05)
+        return _hx.Response(200, json={"access_token": f"new{n}", "refresh_token": f"r{n}", "expires_in": 3600})
+async def _many_tokens():
+    return await _aio.gather(*(spotify._access_token(_TokClient(), _SPS) for _ in range(5)))
+_toks = _aio.run(_many_tokens())
+check("spotify: five requests needing a new token at the same moment renew it once, and all use the saved one",
+      _TokClient.calls == 1 and set(_toks) == {"new1"} and spotify.token_store(_SPS).read()["refresh_token"] == "r1")
+
+_slow = _sdir / "slow.sh"; _slow.write_text('sleep 30 &\necho $! > "$0.pid"\nwait\n')
+_os.environ["DASHBOARD_SCREEN_CMD"] = str(_slow)
+_real_timeout = screen.SCRIPT_TIMEOUT; screen.SCRIPT_TIMEOUT = 0.5
+_st2 = screen.DisplayState()
+_ok2, _msg2 = _aio.run(screen.run_screen(_st2, "on"))
+screen.SCRIPT_TIMEOUT = _real_timeout; _os.environ.pop("DASHBOARD_SCREEN_CMD")
+_time.sleep(0.3)
+_child = int((_sdir / "slow.sh.pid").read_text())
+def _alive(pid):
+    try:  # gone, or finished and only waiting to be cleared away, both count as stopped
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
+check("screen: a screen script that hangs is stopped together with what it started, not left running", _ok2 is False and "stopped" in _msg2 and not _alive(_child))
+if not checks[-1]: print("   ", _ok2, _msg2, _alive(_child))
+
+async def _stuck_install():
+    inst = _gl.Installer(False, ["bash", "-c", "echo starting; sleep 30"])
+    inst.quiet_seconds = 1.0
+    inst.begin()
+    await _aio.wait_for(inst.task, timeout=10)
+    return inst.exit_code, list(inst.lines)
+_code, _lines = _aio.run(_stuck_install())
+check("installers: an add-on install that goes quiet is stopped with a plain reason instead of spinning for ever", _code not in (0, None) and _lines[0] == "starting" and "install stopped" in _lines[-1])
+if not checks[-1]: print("   ", _code, _lines)
+
+_wcdir = Path(_tmp.mkdtemp()); _wcp = _wcdir / "config.yaml"; _wcp.write_text((ROOT / "config.example.yaml").read_text())
+def _save_many(section, key):
+    for i in range(6):
+        _manage.write_config(_wcp, {section: {key: i}})
+_t1 = _thr.Thread(target=_save_many, args=("news", "refresh_minutes")); _t2 = _thr.Thread(target=_save_many, args=("radar", "refresh_minutes"))
+_t1.start(); _t2.start(); _t1.join(); _t2.join()
+_after = _pyyaml.safe_load(_wcp.read_text())
+check("settings save: two saves at the same moment both land, and no temporary file is left behind",
+      _after["news"]["refresh_minutes"] == 5 and _after["radar"]["refresh_minutes"] == 5 and sorted(f.name for f in _wcdir.iterdir()) == ["config.yaml", "config.yaml.bak"])
+if not checks[-1]: print("   ", _after["news"]["refresh_minutes"], _after["radar"]["refresh_minutes"], sorted(f.name for f in _wcdir.iterdir()))
+
+_phdir = Path(_tmp.mkdtemp()); (_phdir / "photos").mkdir()
+for _i in range(4):
+    _Img.new("RGB", (640, 480), (40 * _i, 90, 120)).save(_phdir / "photos" / f"p{_i}.jpg")
+_PHS = type("S", (), {"photo_dir": _phdir / "photos", "cache_dir": _phdir / "cache", "mock": True, "timezone": "America/Chicago",
+                      "cfg": {"photos": {"max_size": 320, "captions": False, "memories": False, "art": False, "order": "shuffle", "seconds_per_photo": 10}}})()
+_results = []
+_threads = [_thr.Thread(target=lambda: _results.append(len(_ph.scan(_PHS)["photos"]))) for _ in range(4)]
+[t.start() for t in _threads]; [t.join() for t in _threads]
+check("photos: four scans at the same moment all finish with every photo and leave no half-written files",
+      _results == [4, 4, 4, 4] and sorted(f.suffix for f in (_phdir / "cache").iterdir()) == [".jpg"] * 4)
+if not checks[-1]: print("   ", _results, sorted(f.name for f in (_phdir / "cache").iterdir()))
+
 print(f"\n{sum(checks)}/{len(checks)} checks passed")
 sys.exit(0 if all(checks) else 1)

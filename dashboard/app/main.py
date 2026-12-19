@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime
+import hashlib
+import json
 import logging
 import re
 import time
@@ -20,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import auth, cameras, globe, manage, mock, tunnel
 from .pages import page_response
-from .cache import SourceCache, refresh_once, run_poller
+from .cache import SourceCache, describe, first_wait, next_interval, refresh_once, run_poller
 from .config import Settings, load_settings
 from .sources import alerts as alerts_src
 from .sources import calendar as calendar_src
@@ -142,24 +144,67 @@ async def reapply_audio_output(settings: Settings) -> None:
         log.warning("audio: could not re-apply the saved output: %s", exc)
 
 
-async def start_sources(app: FastAPI, settings: Settings, previous: dict | None = None) -> None:
-    """(Re)build sources and pollers; carry last good data over so the screen never blanks."""
-    if previous is None:
-        asyncio.create_task(reapply_audio_output(settings), name="audio-reapply")
-    sources = build_sources(settings, app.state.client)
+# Which settings each source depends on. After a save, a source whose settings did not change keeps its
+# data and its place in the queue, so saving one card does not make the dashboard re-ask every service.
+COMMON_SETTINGS = ("location", "units", "clock", "panels", "pages")
+SOURCE_SETTINGS = {
+    "weather": ("weather",), "alerts": ("weather",), "radar": ("radar",), "stocks": ("stocks",),
+    "calendar": ("calendars", "calendar", "countdowns"), "news": ("news",), "photos": ("photos",), "art": ("photos",),
+    "sports": ("sports",), "nowplaying": ("now_playing",), "packages": ("todo",), "markets": ("markets",),
+}
+SOURCE_KEYS = {"stocks": ("finnhub_key",), "calendar": ("ics_url",), "nowplaying": ("spotify_client_id",), "packages": ("track17_key",)}
+
+
+def source_signature(name: str, settings: Settings) -> str:
+    """A fingerprint of everything in the settings that this source reads."""
+    parts = {section: settings.cfg.get(section) for section in COMMON_SETTINGS + SOURCE_SETTINGS.get(name, ())}
+    keys = [getattr(settings, key, "") for key in SOURCE_KEYS.get(name, ())]
+    text = json.dumps([parts, keys, settings.mock], sort_keys=True, default=str)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def carry_over(sources: dict, previous: dict | None, signatures: dict[str, str], old_signatures: dict[str, str], now: float | None = None) -> dict[str, float]:
+    """Give each rebuilt source the data its predecessor had. Returns how long each may wait before fetching again."""
+    now = now if now is not None else time.time()
+    delays: dict[str, float] = {}
     for name, (cache, _) in sources.items():
         old = (previous or {}).get(name)
-        if old is not None and old[0].data is not None:
-            cache.data, cache.fetched_at, cache.error = old[0].data, old[0].fetched_at, old[0].error
-        elif previous is None and cache.load_persisted():
-            log.info("%s: showing saved data from %s until the first fetch", name, datetime.fromtimestamp(cache.fetched_at).strftime("%b %d %H:%M"))
+        if old is None or old[0].data is None:
+            continue
+        before = old[0]
+        cache.data, cache.fetched_at, cache.error = before.data, before.fetched_at, before.error
+        if signatures.get(name) != old_signatures.get(name):
+            continue  # its settings changed: fetch straight away
+        cache.failures, cache.offline, cache.last_attempt = before.failures, before.offline, before.last_attempt
+        cache.rate_limited, cache.retry_after = before.rate_limited, before.retry_after
+        if cache.error and cache.rate_limited and cache.last_attempt:  # still asked to slow down: keep waiting
+            delays[name] = max(0.0, next_interval(cache) - (now - cache.last_attempt))
+        else:
+            delays[name] = first_wait(cache, now)
+    return delays
+
+
+def launch_sources(app: FastAPI, settings: Settings, sources: dict, delays: dict[str, float] | None = None) -> None:
+    """Make these sources the live ones and start their refresh loops. Nothing in here waits or can fail half-way."""
+    delays = delays or {}
     app.state.settings = settings
-    app.state.auth.sessions.set_pin(settings.pin)  # a changed PIN signs everyone out
     app.state.sources = sources
+    app.state.signatures = {name: source_signature(name, settings) for name in sources}
     app.state.tasks = [
-        asyncio.create_task(run_poller(cache, fetch, wait_network=not settings.mock and name != "photos"), name=f"poll-{name}")
+        asyncio.create_task(run_poller(cache, fetch, wait_network=not settings.mock and name != "photos", first_delay=delays.get(name, 0.0)), name=f"poll-{name}")
         for name, (cache, fetch) in sources.items()
     ]
+
+
+async def start_sources(app: FastAPI, settings: Settings) -> None:
+    """First start: build the sources, show what was saved before the restart, begin refreshing."""
+    asyncio.create_task(reapply_audio_output(settings), name="audio-reapply")
+    sources = build_sources(settings, app.state.client)
+    for name, (cache, _) in sources.items():
+        if cache.load_persisted():
+            log.info("%s: showing saved data from %s until the first fetch", name, datetime.fromtimestamp(cache.fetched_at).strftime("%b %d %H:%M"))
+    app.state.auth.sessions.set_pin(settings.pin)
+    launch_sources(app, settings, sources)
 
 
 async def stop_sources(app: FastAPI) -> None:
@@ -171,16 +216,34 @@ async def stop_sources(app: FastAPI) -> None:
 
 
 async def reload_sources(app: FastAPI) -> Settings:
-    """Apply edited config.yaml / .env without restarting the process."""
+    """Apply edited config.yaml / .env without restarting the process.
+
+    The new set-up is built completely before the old one is stopped. If the new settings can't be used,
+    the dashboard carries on with the ones it had and says so on the settings page; this never raises.
+    """
     async with app.state.reload_lock:
+        current: Settings = app.state.settings
         previous = app.state.sources
-        version = app.state.settings.version + 1
-        settings = load_settings(override_env=True, version=version)
+        try:
+            settings = load_settings(override_env=True, version=current.version + 1)
+            sources = build_sources(settings, app.state.client)
+            signatures = {name: source_signature(name, settings) for name in sources}
+        except Exception as exc:  # noqa: BLE001 - keep the screen running on the settings it had
+            log.exception("settings: the new settings could not be applied; still using the previous ones")
+            app.state.reload_problem = f"The last change could not be applied ({describe(exc)}). The dashboard is still running on the settings it had before."
+            return current
+        app.state.reload_problem = ""
         for problem in settings.errors:
             log.warning(problem)
+        delays = carry_over(sources, previous, signatures, getattr(app.state, "signatures", {}))
         await stop_sources(app)
-        await start_sources(app, settings, previous)
-        log.info("settings reloaded (version %d)", version)
+        try:
+            app.state.auth.sessions.set_pin(settings.pin)  # a changed PIN signs everyone out
+        except Exception:  # noqa: BLE001 - the refresh loops below must start whatever happens here
+            log.exception("settings: could not update the PIN sign-ins")
+        launch_sources(app, settings, sources, delays)
+        log.info("settings reloaded (version %d); %d of %d sources kept their place in the queue", settings.version,
+                 sum(1 for d in delays.values() if d > 0), len(sources))
         return settings
 
 
@@ -253,6 +316,8 @@ async def lifespan(app: FastAPI):
     app.state.auth = auth.Auth(settings.data_dir, settings.pin)
     app.state.client = httpx.AsyncClient(headers={"User-Agent": "Mozilla/5.0 (compatible; WatcherDashboard/1.0)"})
     app.state.reload_lock = asyncio.Lock()
+    app.state.save_lock = asyncio.Lock()   # one settings save at a time
+    app.state.reload_problem = ""
     app.state.sources = {}
     app.state.display = DisplayState()
     app.state.spotify_pending = {}
