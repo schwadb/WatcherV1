@@ -15,12 +15,17 @@
     return a;
   }
   function dealDeck(items, shuffle) {
-    // the last few shown (up to a third of the deck, at most 5) go to the bottom, longest ago first
-    const recent = slideshow.recent.filter((id) => items.has(id)).slice(0, Math.min(5, Math.max(1, Math.floor(items.size / 3)))).reverse();
     if (!shuffle) return [...items.keys()].sort((a, b) => String(items.get(a).name || a).localeCompare(String(items.get(b).name || b), undefined, { numeric: true }));
+    // A fresh shuffle, with today's memories on top. The last few shown (up to a third of the deck, at
+    // most 5) are kept out of the first few places, so nothing comes straight back; otherwise they land
+    // anywhere. (They used to go to the bottom in the order they were shown, which made every round end
+    // with the same few pictures in the same order.)
+    const recent = slideshow.recent.filter((id) => items.has(id)).slice(0, Math.min(5, Math.max(1, Math.floor(items.size / 3))));
     const rest = shuffled([...items.keys()]).filter((id) => !recent.includes(id));
-    const memories = rest.filter((id) => items.get(id).memory);
-    return [...memories, ...rest.filter((id) => !items.get(id).memory), ...recent];
+    const deck = [...rest.filter((id) => items.get(id).memory), ...rest.filter((id) => !items.get(id).memory)];
+    const from = Math.min(deck.length, recent.length);
+    for (const id of shuffled(recent)) deck.splice(from + Math.floor(Math.random() * (deck.length - from + 1)), 0, id);
+    return deck;
   }
   function syncDeck(deck, items, known, freshOnTop) {
     if (!known.size) return [];  // nothing dealt yet: the first draw deals a full deck

@@ -163,8 +163,8 @@ the album's photos and keeps the ones you uploaded yourself. Good to know:
 
 The slideshow is dealt like a deck of cards: every photo shows once, in random
 order, before any photo comes round again, then the deck is reshuffled (the last
-few shown go to the bottom, so nothing repeats back to back). Photos you just
-added come up next, and the TV remembers its place if it restarts.
+few shown are kept out of the first few places, so nothing comes straight back).
+Photos you just added come up next, and the TV remembers its place if it restarts.
 
 A photo only counts as shown once it could be seen. While the TV is on a page
 without the photo (weather, family, sports, news, markets), under a full-screen
