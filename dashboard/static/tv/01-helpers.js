@@ -180,13 +180,15 @@
   const overlays = {
     list: [],
     touched: Date.now(),  // the last time anybody pressed, clicked or moved anything
+    wasOpen: false,
     add(panel) { this.list.push(panel); },
     /** Is a panel on the screen? Tells the rest of the page (body.overlay-open). */
     refresh() {
       const open = this.list.some((p) => { const el = $(p.id); return el && !el.classList.contains("hidden"); });
       document.body.classList.toggle("overlay-open", open);
       if (open) { $("corner-buttons").classList.remove("open"); this.touched = Date.now(); }  // a panel that opened by itself gets its full time too
-      if (!open && pages.list && pages.list.length > 1) schedulePage();  // a fresh full turn once the panel closes
+      if (!open && this.wasOpen && pages.list && pages.list.length > 1) schedulePage();  // a fresh full turn once the panel closes
+      this.wasOpen = open;
     },
     /** A stray key or click must not park the TV: panels close by themselves when nobody has touched
      *  anything for a while. The globe and the map are other programs in a frame, and what happens

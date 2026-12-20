@@ -130,11 +130,27 @@
     mk.index = idx;
     $("mk-where").innerHTML = `${idx === 0 ? "Overview" : `${(idx - 1) * MK_PER_SCREEN + 1}–${Math.min(idx * MK_PER_SCREEN, (mk.data || { items: [] }).items.length)} of ${(mk.data || { items: [] }).items.length}`}<span class="mk-dots">${screens.map((_, n) => `<i class="${n === idx ? "on" : ""}"></i>`).join("")}</span>`;
   }
+  /** How long screen i stays up. While the pages are taking turns, one run through the screens fills
+   *  this page's time exactly: if the page stays longer than one run needs, every screen gets its share
+   *  of the extra. (It used to start a second run and be cut off partway by the page turn, so a screen
+   *  flashed up for a few seconds and was gone.) */
+  function mkTurning() { return cfg("pages.cycle", true) && pages.list.length > 1 && !pages.paused; }
+  function mkScreenSeconds(i) {
+    const own = i === 0 ? mkSec() + 4 : mkSec();
+    if (!mkTurning()) return own;
+    const base = Number(cfg("pages.seconds", 60)) || 60;
+    return own * Math.max(1, base / mkTotalSeconds());
+  }
   function mkSchedule() {
     timers.stop("markets:turn");
     if (pages.current !== "markets") return;
-    timers.after("markets:turn", (mk.index === 0 ? mkSec() + 4 : mkSec()) * 1000, () => { mkShow(mk.index + 1); mkSchedule(); });
+    // The last screen waits a moment longer than its share: the page turn is due just then, and
+    // starting over a blink before it would flash the overview.
+    const last = mkTurning() && mk.index === mk.count - 1;
+    timers.after("markets:turn", (mkScreenSeconds(mk.index) + (last ? 3 : 0)) * 1000, () => { mkShow(mk.index + 1); mkSchedule(); });
   }
   function mkStart() { mkShow(0, false); mkSchedule(); }
-  function mkStop() { timers.stop("markets:turn"); }
+  // Leaving the page puts the overview back, out of sight, so the next visit fades in on it. (It used
+  // to fade in on whichever screen was up last and then jump to the overview.)
+  function mkStop() { timers.stop("markets:turn"); mkShow(0, false); }
 

@@ -4,8 +4,11 @@
   // last few shown at the bottom. Paintings come from their own deck, one after every few photos.
   // The server's rescan every few minutes only adds new photos (on top, so a fresh upload shows
   // next) and drops deleted ones, and the TV remembers its place in both decks across a reload.
+  // A picture's time only runs while it can be seen: on a page without the photo, under a full-screen
+  // panel or with the screen off, the deck holds still, so no picture is used up unseen.
+  // With the order set to "by name" the photos go strictly by name, round after round.
   const DECK_KEY = "slideshow.decks";
-  const slideshow = { photos: new Map(), art: new Map(), deck: [], artDeck: [], recent: [], every: 4, shuffle: true, sinceArt: 0, loaded: false, front: "a", seconds: 20 };
+  const slideshow = { photos: new Map(), art: new Map(), deck: [], artDeck: [], recent: [], every: 4, shuffle: true, sinceArt: 0, loaded: false, front: "a", seconds: 20, seen: 0, tickAt: 0 };
   function shuffled(list) {
     const a = list.slice();
     for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
@@ -14,10 +17,10 @@
   function dealDeck(items, shuffle) {
     // the last few shown (up to a third of the deck, at most 5) go to the bottom, longest ago first
     const recent = slideshow.recent.filter((id) => items.has(id)).slice(0, Math.min(5, Math.max(1, Math.floor(items.size / 3)))).reverse();
-    let rest = shuffle ? shuffled([...items.keys()]) : [...items.keys()];
-    if (shuffle) rest = rest.filter((id) => !recent.includes(id));
+    if (!shuffle) return [...items.keys()].sort((a, b) => String(items.get(a).name || a).localeCompare(String(items.get(b).name || b), undefined, { numeric: true }));
+    const rest = shuffled([...items.keys()]).filter((id) => !recent.includes(id));
     const memories = rest.filter((id) => items.get(id).memory);
-    return [...memories, ...rest.filter((id) => !items.get(id).memory), ...(shuffle ? recent : [])];
+    return [...memories, ...rest.filter((id) => !items.get(id).memory), ...recent];
   }
   function syncDeck(deck, items, known, freshOnTop) {
     if (!known.size) return [];  // nothing dealt yet: the first draw deals a full deck
@@ -72,10 +75,25 @@
   function applyPhotoFit() {
     document.querySelector(".panel.photo").classList.toggle("fit", cfg("photos.fit", "fit") !== "fill");
   }
+  /** Can anybody see the picture right now? Only the home page and the Photos page show it. */
+  function photoOnScreen() {
+    const b = document.body.classList;
+    if (b.contains("screen-off") || b.contains("overlay-open") || b.contains("no-photos") || document.hidden) return false;
+    return !b.contains("pg") || b.contains("page-photos");
+  }
+  /** Counts the time the current picture has really been on show, and moves on when it has had its turn. */
+  function photoTick() {
+    const s = slideshow, now = Date.now();
+    const need = s.seconds * (document.body.classList.contains("night") ? 3 : 1) * 1000;  // slower at night
+    if (photoOnScreen()) s.seen += Math.min(now - s.tickAt, 2000);  // (capped: a computer that slept is not "two hours on show")
+    s.tickAt = now;
+    if (s.seen >= need) nextPhoto(); else timers.after("photos:next", Math.min(1000, Math.max(20, need - s.seen)), photoTick);
+  }
   function nextPhoto() {
     timers.stop("photos:next");
     applyPhotoFit();
-    if (!(slideshow.photos.size + slideshow.art.size) || document.body.classList.contains("screen-off")) { timers.after("photos:next", 5000, nextPhoto); return; }
+    if (!(slideshow.photos.size + slideshow.art.size)) { timers.after("photos:next", 5000, nextPhoto); return; }
+    if (!photoOnScreen()) { timers.after("photos:next", 1000, nextPhoto); return; }  // nobody would see it: keep it for later
     const item = drawSlide();
     const url = item.url;
     const backId = slideshow.front === "a" ? "photo-b" : "photo-a";
@@ -98,7 +116,8 @@
     };
     img.onerror = () => console.warn("photo failed", url);
     img.src = url;
-    timers.after("photos:next", slideshow.seconds * (document.body.classList.contains("night") ? 3 : 1) * 1000, nextPhoto);  // slower at night
+    slideshow.seen = 0; slideshow.tickAt = Date.now();
+    photoTick();
   }
 
   // ---------- now playing --------------------------------------------------------------------

@@ -53,6 +53,7 @@
   function schedulePage() {
     timers.stop("page:turn");
     if (!cfg("pages.cycle", true) || pages.list.length < 2 || pages.paused) return;
+    if (pages.current === "markets" && timers.has("markets:turn")) mkStart();  // a fresh turn of this page is a fresh run through its screens
     timers.after("page:turn", pageSeconds(pages.current) * 1000, () => {
       const busy = document.body.classList.contains("overlay-open") || document.body.classList.contains("screen-off") || document.hidden;
       if (busy) { timers.after("page:turn", 5000, schedulePage); return; }

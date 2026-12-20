@@ -720,6 +720,7 @@ check("no TV page errors", tvErrors.length === 0, tvErrors.join(" | "));
     route.fulfill({ json: { ok: true, data: { photos, art, paintings: 3, memories: 1, order: "shuffle", art_every: 2, seconds_per_photo: 0.05 }, updated: Date.now() / 1000, age_seconds: 0 } });
   });
   await sp.route("**/deck/*", (route) => route.fulfill({ status: 404, body: "" }));
+  await sp.route("**/api/alerts", (route) => route.fulfill({ status: 404, json: { detail: "off" } }));  // no storm warning over the picture: a covered picture waits (checked below)
   const slides = async (n) => { await sp.waitForFunction((k) => window.__slides.length >= k, n, { timeout: 20000 }).catch(() => {}); return sp.evaluate((k) => window.__slides.slice(0, k), n); };
   await sp.goto(base + "/");
   const first = await slides(60);
@@ -741,6 +742,91 @@ check("no TV page errors", tvErrors.length === 0, tvErrors.join(" | "));
   check("slideshow: after a reload a newly added photo comes up next, then the deck carries on where it was", saved && Array.isArray(saved.deck) && resumedPhotos[0] === "p8" && resumedPhotos[1] === (saved.deck[0] || "p5"), JSON.stringify({ resumed, deck: saved && saved.deck }));
   check("slideshow: no page errors", slideErrors.length === 0, slideErrors.join(" | "));
   await ctx.close();
+}
+// ---- slideshow: a picture nobody could see is not used up, and "by name" is strictly by name ----
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const sp = await ctx.newPage();
+  const errs = []; sp.on("pageerror", (e) => errs.push(String(e)));
+  await sp.addInitScript(() => {
+    window.__slides = [];
+    const desc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+    Object.defineProperty(HTMLImageElement.prototype, "src", { configurable: true, get() { return desc.get.call(this); },
+      set(v) { if (!this.isConnected && /\/deck\//.test(v)) window.__slides.push(v.split("/deck/")[1].replace(".jpg", "")); desc.set.call(this, v); } });
+  });
+  let order = "shuffle";
+  const names = { p1: "IMG_10.jpg", p2: "IMG_2.jpg", p3: "beach.jpg", p4: "Zoo.jpg", p5: "IMG_1.jpg", p6: "apple.jpg", p7: "IMG_3.jpg" };
+  await sp.route("**/api/photos", (route) => {
+    const photos = Object.keys(names).map((id) => ({ id, name: names[id], url: `/deck/${id}.jpg`, caption: "", credit: "", memory: id === "p4" })).sort(() => Math.random() - 0.5);
+    route.fulfill({ json: { ok: true, data: { photos, art: [], paintings: 0, memories: 1, order, art_every: 4, seconds_per_photo: 0.2 }, updated: Date.now() / 1000, age_seconds: 0 } });
+  });
+  await sp.route("**/deck/*", (route) => route.fulfill({ status: 404, body: "" }));
+  await sp.route("**/api/alerts", (route) => route.fulfill({ status: 404, json: { detail: "off" } }));
+  const count = () => sp.evaluate(() => window.__slides.length);
+  const held = async (ms) => { await sp.waitForTimeout(450); const a = await count(); await sp.waitForTimeout(ms); return (await count()) - a; };  // pictures dealt while it should be holding still
+  await sp.goto(base + "/");
+  await sp.waitForFunction(() => window.__slides.length >= 3, null, { timeout: 15000 }).catch(() => {});
+  await sp.keyboard.press("ArrowRight");  // to a page without the photo
+  const awayPage = await sp.evaluate(() => document.body.classList.contains("pg") && !document.body.classList.contains("page-photos"));
+  const whileAway = await held(2500);
+  await sp.keyboard.press("ArrowLeft");
+  await sp.waitForFunction(() => !document.body.classList.contains("pg"), null, { timeout: 5000 }).catch(() => {});
+  const before = await count();
+  await sp.waitForFunction((n) => window.__slides.length >= n + 3, before, { timeout: 15000 }).catch(() => {});
+  const backHome = (await count()) - before;
+  check("slideshow: on a page without the photo the deck holds still, and carries on when the photo is back", awayPage && whileAway === 0 && backHome >= 3, JSON.stringify({ awayPage, whileAway, backHome }));
+  await sp.keyboard.press("g");  // the scoreboard covers the board
+  await sp.waitForFunction(() => document.body.classList.contains("overlay-open"), null, { timeout: 5000 }).catch(() => {});
+  const underPanel = await held(2500);
+  await sp.keyboard.press("Escape");
+  await sp.evaluate(() => document.body.classList.add("screen-off"));
+  const screenOff = await held(2000);
+  await sp.evaluate(() => document.body.classList.remove("screen-off"));
+  check("slideshow: it also holds still under a full-screen panel and while the screen is off", underPanel === 0 && screenOff === 0, JSON.stringify({ underPanel, screenOff }));
+  const n0 = await count();
+  await sp.waitForFunction((n) => window.__slides.length >= n + 21, n0, { timeout: 30000 }).catch(() => {});
+  const all = await sp.evaluate(() => window.__slides.slice());
+  const roundsOk = []; for (let i = 0; i + 7 <= all.length; i += 7) roundsOk.push(new Set(all.slice(i, i + 7)).size === 7);
+  check("slideshow: with all those stops in between, still every photo once before any repeats", roundsOk.length >= 4 && roundsOk.every(Boolean), all.join(","));
+  // "by name": strictly by name, numbers counted as numbers, round after round; an "on this day" photo keeps its place
+  order = "name";
+  await sp.evaluate(() => localStorage.removeItem("slideshow.decks"));
+  await sp.reload();
+  await sp.waitForFunction(() => window.__slides.length >= 21, null, { timeout: 30000 }).catch(() => {});
+  const byName = await sp.evaluate(() => window.__slides.slice(0, 21));
+  const want = ["p6", "p3", "p5", "p2", "p7", "p1", "p4"];  // apple, beach, IMG_1, IMG_2, IMG_3, IMG_10, Zoo
+  check("slideshow: \"by name\" goes strictly by name (IMG_2 before IMG_10), the same every round", byName.join() === [...want, ...want, ...want].join(), byName.join(","));
+  check("slideshow: no page errors in the stop-and-go run", errs.length === 0, errs.join(" | "));
+  await ctx.close();
+}
+// ---- Markets page: its screens share the page's time, and it always opens on the overview ----
+{
+  const mp = await (await browser.newContext({ viewport: { width: 1920, height: 1080 }, serviceWorkers: "block" })).newPage();
+  const errs = []; mp.on("pageerror", (e) => errs.push(e.message));
+  await mp.route("**/api/alerts", (route) => route.fulfill({ status: 404, json: { detail: "off" } }));
+  await mp.clock.install({ time: new Date() });
+  await mp.goto(base + "/", { waitUntil: "load" });
+  const pub = await (await fetch(base + "/api/config")).json();
+  const sec = Math.max(6, pub.markets.seconds), screens = 1 + Math.ceil(pub.markets.count / 6), pageSec = pub.pages.seconds;
+  const total = sec + 4 + (screens - 1) * sec, stretch = Math.max(1, pageSec / total), first = (sec + 4) * stretch, each = sec * stretch;
+  const onMarkets = () => mp.evaluate(() => document.body.classList.contains("page-markets"));
+  const active = () => mp.evaluate(() => [...document.querySelectorAll("#mk-screens .mk-screen")].findIndex((e) => e.classList.contains("active")));
+  await mp.waitForFunction(() => document.querySelectorAll("#mk-screens .mk-screen").length > 1, null, { timeout: 15000 }).catch(() => {});
+  for (let i = 0; i < 8 && !(await onMarkets()); i++) { await mp.keyboard.press("ArrowRight"); await mp.waitForTimeout(700); }
+  await mp.waitForFunction(() => window.dashboardTimers().includes("markets:turn"), null, { timeout: 8000 }).catch(() => {});
+  const seen = [await active()];
+  await mp.clock.runFor((first - 2) * 1000); seen.push(await active());       // still the overview
+  await mp.clock.runFor(4000); seen.push(await active());                      // the first screen of six
+  await mp.clock.runFor((each * (screens - 2) + each - 6) * 1000 + 2000); seen.push(await active());  // the last screen, shortly before the page turns
+  const stillThere = await onMarkets();
+  await mp.clock.runFor(1500);
+  await mp.clock.runFor(4000);
+  await mp.waitForFunction(() => !document.body.classList.contains("page-markets") && !window.dashboardTimers().includes("markets:turn"), null, { timeout: 8000 }).catch(() => {});
+  const left = !(await onMarkets()), resetTo = await active();
+  check("markets page: one run through its screens fills the page's time: overview first, each screen once, the last one still up just before the page turns (it used to start over and be cut short)", screens >= 3 && seen.join() === [0, 0, 1, screens - 1].join() && stillThere, JSON.stringify({ seen, stillThere, sec, screens, pageSec }));
+  check("markets page: after the page turns the overview is put back, so the next visit opens on it", left && resetTo === 0, JSON.stringify({ left, resetTo }));
+  check("markets page: no page errors", errs.length === 0, errs.join(" | "));
+  await mp.context().close();
 }
 // ---- a second TV page fed with out-of-date data, and a clock that can be wound forward ----
 const tv2 = await (await browser.newContext({ viewport: { width: 1920, height: 1080 }, serviceWorkers: "block" })).newPage();

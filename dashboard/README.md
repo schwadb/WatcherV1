@@ -166,6 +166,14 @@ order, before any photo comes round again, then the deck is reshuffled (the last
 few shown go to the bottom, so nothing repeats back to back). Photos you just
 added come up next, and the TV remembers its place if it restarts.
 
+A photo only counts as shown once it could be seen. While the TV is on a page
+without the photo (weather, family, sports, news, markets), under a full-screen
+panel, or switched off, the deck holds still and carries on where it stopped
+when the photo is back. So a full round really is every photo on the screen.
+
+Prefer a fixed order? Settings → Photos → Order → **By name**: the photos then go
+strictly by file name (IMG_2 before IMG_10), the same every round.
+
 Portrait and square photos are shown whole, with a soft blurred copy filling
 the rest of the box. Prefer the old crop-to-fill look? Settings → Photos →
 "How photos fill the box".
@@ -484,7 +492,10 @@ screen, wiping left to right every 12 seconds (adjustable), each with:
 Futures show their contract month and are priced the way the market quotes them:
 grains and cattle in cents (463.00¢/bu corn), oil in dollars per barrel, gold per
 ounce. The page stays up until every screen has been shown once, however long
-the list (about two minutes for 50 symbols), then the pages move on.
+the list (about two minutes for 50 symbols), then the pages move on. With a
+short list, where one run through the screens needs less than the page's time
+(Settings → Pages), the screens share that time evenly instead of starting a
+second run, so no screen is ever cut short. Each visit opens on the overview.
 With a keyboard on the TV, ↓ and ↑ step through the screens.
 
 ### Storm mode (a warning takes over the screen)
