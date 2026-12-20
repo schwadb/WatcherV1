@@ -734,7 +734,8 @@ check("no TV page errors", tvErrors.length === 0, tvErrors.join(" | "));
   check("slideshow: the end of a round is reshuffled too (the last few used to come round in the same order every time)", rounds.length >= 5 && new Set(rounds.map((r) => r.slice(-2).join())).size > 1, JSON.stringify(rounds.map((r) => r.slice(-2))));
   // A photo added while the TV was busy (or off) comes up next; the rest of the deck carries on.
   extra = true;
-  await sp.evaluate(() => document.body.classList.add("screen-off"));  // pauses the dealing so the saved place holds still
+  // Pause the dealing so the saved place holds still. (The page works "screen off" out again every second, so the mark is held in place.)
+  await sp.evaluate(() => { const b = document.body; b.classList.add("screen-off"); new MutationObserver(() => { if (!b.classList.contains("screen-off")) b.classList.add("screen-off"); }).observe(b, { attributes: true, attributeFilter: ["class"] }); });
   await sp.waitForTimeout(300);
   const saved = await sp.evaluate(() => JSON.parse(localStorage.getItem("slideshow.decks")));
   await sp.reload();
