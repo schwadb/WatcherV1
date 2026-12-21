@@ -1,0 +1,6 @@
+# The scanner itself needs only this (Python's standard library has no websocket client).
+websockets>=14,<18
+
+# Optional: whole-market ranking from TradingView, including pre-market.
+# Pulls in pandas; it runs in the slow lane only, never in the fast path.
+# tradingview-screener>=2.5,<4

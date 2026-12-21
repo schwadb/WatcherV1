@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Scanner</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #16191d; --muted: #5d6670; --line: #e1e5ea;
+    --good: #137a3a; --bad: #b42318; --warn: #a15c00; --accent: #2457c5; --flash: #fff4c2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1216; --panel: #171b21; --text: #e7eaee; --muted: #98a2ad; --line: #262c34;
+      --good: #4cc38a; --bad: #ff7b72; --warn: #f0b429; --accent: #7aa2ff; --flash: #3a3315;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
+           padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  h1 { font-size: 17px; margin: 0 8px 0 0; }
+  .badge { padding: 2px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); color: var(--muted); }
+  .badge.good { color: var(--good); border-color: currentColor; }
+  .badge.bad { color: var(--bad); border-color: currentColor; font-weight: 600; }
+  .badge.warn { color: var(--warn); border-color: currentColor; }
+  main { display: grid; gap: 16px; padding: 16px; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  section h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+               margin: 0; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  th { font-weight: 500; color: var(--muted); font-size: 12px; }
+  th:first-child, td:first-child { text-align: left; }
+  td.l { text-align: left; white-space: normal; }
+  .up { color: var(--good); } .down { color: var(--bad); }
+  .ok { color: var(--good); } .miss { color: var(--bad); font-weight: 600; }
+  #alerts { max-height: 70vh; overflow-y: auto; }
+  .alert { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .alert.new { animation: flash 2s ease-out; }
+  @keyframes flash { from { background: var(--flash); } to { background: transparent; } }
+  .alert .top { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .alert .sym { font-weight: 700; font-size: 15px; }
+  .alert .kind { color: var(--accent); font-weight: 600; }
+  .alert .meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .alert .news { font-size: 12px; margin-top: 4px; }
+  .tag { font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--bad); color: #fff; }
+  .tag.gap { background: var(--warn); }
+  .empty { padding: 16px 12px; color: var(--muted); }
+  footer { padding: 0 16px 16px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Live Scanner</h1>
+  <span id="conn" class="badge">connecting…</span>
+  <span id="market" class="badge"></span>
+  <span id="feed" class="badge"></span>
+  <span id="flags"></span>
+</header>
+<main>
+  <div style="display:grid; gap:16px; align-content:start; min-width:0">
+    <section>
+      <h2>Latency (95% of trades must beat the target)</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>Hop</th><th>Target</th><th>p50</th><th>p95</th><th>p99</th><th>Max</th><th>Last min p95</th><th>Count</th></tr></thead>
+        <tbody id="latency"></tbody>
+      </table></div>
+    </section>
+    <section>
+      <h2 id="shortlist-title">Streaming</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>Symbol</th><th>Last</th><th>vs close</th><th>vs VWAP</th><th>Vol 60 s</th><th>Trades</th><th>Source</th></tr></thead>
+        <tbody id="shortlist"></tbody>
+      </table></div>
+    </section>
+  </div>
+  <section>
+    <h2>Alerts <span id="counts" style="text-transform:none; letter-spacing:0"></span></h2>
+    <div id="alerts"><div class="empty">No alerts yet.</div></div>
+  </section>
+</main>
+<footer id="foot">Alerts only. The scanner cannot place orders.</footer>
+<script>
+const $ = (id) => document.getElementById(id);
+const ms = (v) => v == null ? "–" : (v < 1 ? v.toFixed(3) : v < 10 ? v.toFixed(2) : v.toFixed(0)) + " ms";
+const pct = (v) => v == null ? "–" : `<span class="${v >= 0 ? "up" : "down"}">${v >= 0 ? "+" : ""}${v.toFixed(2)}%</span>`;
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const et = (ns) => new Date(ns / 1e6).toLocaleTimeString("en-US", {timeZone: "America/New_York", hour12: false});
+const alertEls = new Map();
+
+function badge(el, text, cls) { el.textContent = text; el.className = "badge" + (cls ? " " + cls : ""); }
+
+function renderStatus(s) {
+  const h = s.health;
+  const connCls = h.connection === "connected" || h.connection === "replay" ? "good" : "bad";
+  badge($("conn"), h.connection + (h.detail ? " · " + h.detail : ""), connCls);
+  badge($("market"), `${s.market.phase} · ${s.market.time} ET`, s.market.phase === "regular" ? "good" : "");
+  badge($("feed"), `${s.feed} feed · ${s.universe}${s.mode === "replay" ? " · REPLAY" : ""}`);
+  const flags = [];
+  if (h.stale) flags.push('<span class="badge bad">STALE DATA · signals paused</span>');
+  if (h.degraded) flags.push('<span class="badge bad">DEGRADED · alerts late</span>');
+  if (h.data_gap) flags.push('<span class="badge warn">data gap</span>');
+  if (h.queue_drops) flags.push(`<span class="badge warn">${h.queue_drops} dropped</span>`);
+  if (h.reconnects) flags.push(`<span class="badge warn">${h.reconnects} reconnects</span>`);
+  $("flags").innerHTML = flags.join(" ");
+  $("latency").innerHTML = s.latency.map((r) => {
+    const t = r.total, cls = r.ok == null ? "" : r.ok ? "ok" : "miss";
+    return `<tr><td>${esc(r.label)}</td><td>${ms(r.target_ms)}</td><td>${ms(t.p50_ms)}</td>
+      <td class="${cls}">${ms(t.p95_ms)}</td><td>${ms(t.p99_ms)}</td><td>${ms(t.max_ms)}</td>
+      <td>${ms(r.last_minute.p95_ms)}</td><td>${t.count.toLocaleString()}</td></tr>`;
+  }).join("");
+  $("shortlist-title").textContent = `Streaming ${s.shortlist.length} symbols`;
+  $("shortlist").innerHTML = s.shortlist.map((r) => `<tr>
+      <td><b>${esc(r.symbol)}</b>${r.halted ? ' <span class="tag">HALTED</span>' : ""}</td>
+      <td>${r.last == null ? "–" : r.last.toFixed(2)}</td><td>${pct(r.change_pct)}</td><td>${pct(r.vs_vwap_pct)}</td>
+      <td>${(r.vol_60s ?? 0).toLocaleString()}</td><td>${(r.trades ?? 0).toLocaleString()}</td><td>${esc(r.source)}</td></tr>`).join("");
+  const c = s.counts;
+  $("counts").textContent = `· ${c.published} sent, ${c.cooldown} held by cooldown, ${c.paused} paused`;
+}
+
+function alertHtml(a) {
+  const tags = (a.late ? ' <span class="tag">LATE</span>' : "") + (a.data_gap ? ' <span class="tag gap">data gap</span>' : "");
+  return `<div class="top"><span class="sym">${esc(a.symbol)}</span><span class="kind">${esc(a.label)}</span>
+      <span>$${a.price.toFixed(2)}</span>${tags}</div>
+    <div>${esc(a.detail)}</div>
+    <div class="meta">${et(a.session_ns)} ET · ${a.trade_to_signal_ms.toFixed(0)} ms trade to signal ·
+      ${Math.max(0, (Date.now() * 1e6 - a.trade_ns) / 1e6).toFixed(0)} ms to this screen</div>
+    ${a.news ? `<div class="news">📰 ${esc(a.news)}</div>` : ""}`;
+}
+
+function addAlert(a, isNew) {
+  const box = $("alerts");
+  if (box.firstElementChild && box.firstElementChild.classList.contains("empty")) box.innerHTML = "";
+  const el = document.createElement("div");
+  el.className = "alert" + (isNew ? " new" : "");
+  el.innerHTML = alertHtml(a);
+  box.prepend(el);
+  alertEls.set(a.id, el);
+  while (box.children.length > 300) { box.lastElementChild.remove(); }
+}
+
+function connect() {
+  const es = new EventSource("/events");
+  es.addEventListener("hello", (e) => {
+    const d = JSON.parse(e.data);
+    $("alerts").innerHTML = '<div class="empty">No alerts yet.</div>';
+    alertEls.clear();
+    d.alerts.forEach((a) => addAlert(a, false));
+    renderStatus(d.status);
+  });
+  es.addEventListener("status", (e) => renderStatus(JSON.parse(e.data)));
+  es.addEventListener("alert", (e) => addAlert(JSON.parse(e.data), true));
+  es.addEventListener("update", (e) => {
+    const a = JSON.parse(e.data), el = alertEls.get(a.id);
+    if (el) el.innerHTML = alertHtml(a);
+  });
+  es.onerror = () => badge($("conn"), "dashboard disconnected – retrying", "bad");
+}
+connect();
+</script>
+</body>
+</html>
