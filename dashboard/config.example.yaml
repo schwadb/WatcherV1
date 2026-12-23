@@ -143,6 +143,7 @@ photos:
   fit: fit                    # fit = show the whole photo with blurred edges; fill = crop to fill the box
   captions: true              # "Lincoln, Nebraska · July 2019" from the photo's own date and place
   memories: true              # photos from this week in past years lead each round with an "On this day" tag
+  art_modern: true            # also mix in modern and recent art (1900 to today), picked by date rather than by artist
 
 todo:
   max_items: 8                # shown on the dashboard

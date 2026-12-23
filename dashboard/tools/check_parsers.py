@@ -1576,7 +1576,7 @@ def _iowa(request):
     q = dict(request.url.params)
     _rasked.append(q)
     off = int(q["resultOffset"])
-    feats = [_road(2, "Partially Covered", [[-97.0, 40.2 + i / 1000], [-96.9, 40.2 + i / 1000]]) for i in range(off, min(off + 2, 5))]
+    feats = [_road(2, "Partially Covered", [[-97.0, 40.2 + i / 1000], [-96.9, 40.2 + i / 1000]], read=_time.time() * 1000) for i in range(off, min(off + 2, 5))]  # read "just now": a real fetch judges age by today's clock
     return _hx.Response(200, json={"type": "FeatureCollection", "features": feats, **({"properties": {"exceededTransferLimit": True}} if off + 2 < 5 else {})})
 async def _roads_fetch(handler, st=settings):
     async with _hx.AsyncClient(transport=_hx.MockTransport(handler)) as c:
@@ -1628,6 +1628,138 @@ if not checks[-1]: print("   ", _yw, _ywp)
 _tvroads = (ROOT / "static" / "tv" / "06-weather.js").read_text(encoding="utf-8")
 check("roads: each map keeps one drawing surface for the road lines however often they are redrawn",
       _tvroads.count("L.canvas(") == 1 and "if (!map.roadSurface) map.roadSurface = L.canvas(" in _tvroads)
+
+# ---- art: modern and recent works, picked by date ------------------------------------------------
+import copy as _copy3, dataclasses as _dcl3, io as _io3, tempfile as _tmp3  # noqa: E402
+_mod = _art.parse_aic_modern(load("art_modern_aic.json"))
+_modby = {w["title"]: w for w in _mod}
+check("modern art: real museum records become works from 1905 to 1994, each with artist and date",
+      len(_mod) == 10 and _modby["Starry Night and the Astronauts"]["artist"] == "Alma Thomas" and _modby["Many Mansions"]["date"] == "1994"
+      and _art.caption_for(_modby["Sky above Clouds IV"]) == "Sky above Clouds IV — Georgia O'Keeffe, 1965" and all(w["set"] == "modern" and w["id"].startswith("aic-") for w in _mod))
+if not checks[-1]: print("   ", [(w["title"], w["date"]) for w in _mod])
+check("modern art: a work still in copyright is fetched at the small size the museum allows and shows its copyright notice",
+      "/full/843,/" in _modby["City Landscape"]["image"] and _modby["City Landscape"]["credit"] == "Art Institute of Chicago · © The Estate of Joan Mitchell"
+      and all("/full/843,/" in w["image"] for w in _mod if w["title"] in ("Target", "Many Mansions", "Ascot", "Beggar with Crutch")))
+check("modern art: a work the museum marks as free keeps the full size and the plain credit",
+      all("/full/1686,/" in _modby[t]["image"] and _modby[t]["credit"] == "Art Institute of Chicago" for t in ("Portrait of a Woman", "Rocks at the Lighthouse, Biarritz", "Landscape No. 3, Cash Entry Mines, New Mexico")))
+check("modern art: nudes and violent pictures are left out, by title or by the museum's own tags",
+      not ({"Figure with Meat", "Interrogation II", "Nude under a Pine Tree", "Nude Seated in a Bathtub"} & set(_modby))
+      and _art.family_friendly("Sunflowers", "still life") and not _art.family_friendly("Bathers", "nudes") and not _art.family_friendly("Reclining Nude")
+      and _art.family_friendly("Denuded Hillside", "Deathless Song"))
+_oddm = {"data": [{"id": 5, "title": "No picture", "artist_title": "A", "date_start": 1960, "image_id": None},
+                 {"id": 6, "title": "Too old", "artist_title": "A", "date_start": 1850, "image_id": "e9611bae-b59f-02ce-276f-79fadca24b19"},
+                 {"id": 7, "title": "Nobody", "artist_title": None, "date_start": 1960, "image_id": "e9611bae-b59f-02ce-276f-79fadca24b19"},
+                 {"id": 8, "title": "Odd address", "artist_title": "A", "date_start": 1960, "image_id": "../../etc/passwd"},
+                 {"id": "x/9", "title": "Odd id", "artist_title": "A", "date_start": 1960, "image_id": "e9611bae-b59f-02ce-276f-79fadca24b19"},
+                 {"id": 10, "title": "No year", "artist_title": "A", "date_start": None, "image_id": "e9611bae-b59f-02ce-276f-79fadca24b19"},
+                 {"id": 11, "title": "Fine", "artist_title": "A", "date_start": 1960, "date_display": None, "copyright_notice": "©  A \n" + "x" * 300, "image_id": "e9611bae-b59f-02ce-276f-79fadca24b19"}]}
+_oddw = _art.parse_aic_modern(_oddm)
+check("modern art: a record with no picture, no artist, no year, an old date or an odd address is skipped; a long notice is cut short",
+      [w["id"] for w in _oddw] == ["aic-11"] and _oddw[0]["date"] == "1960" and len(_oddw[0]["credit"]) < 140 and "\n" not in _oddw[0]["credit"]
+      and _art.parse_aic_modern({}) == [] and _art.parse_aic_modern({"data": None}) == [])
+_cmod = _art.parse_cma(load("art_modern_cma.json"), None, 40)
+check("modern art: Cleveland's drawings made after 1900 come in under any artist, nudes left out",
+      [w["title"] for w in _cmod] == ["Youth", "Idle Days, Gloucester, Massachusetts", "St. George", "Provincetown Having Its Morning Fog", "Défense d'un village après Charleroi"]
+      and all(w["set"] == "modern" and w["credit"] == "Cleveland Museum of Art" for w in _cmod) and _cmod[0]["artist"] == "Jean Ulen")
+check("modern art: the by-artist search of Cleveland is unchanged", "set" not in _cma[0] and len(_art.parse_cma(load("art_modern_cma.json"), "Claude Monet", 40)) == 0)
+
+_m = lambda i, added=0, pre="aic": {"id": f"{pre}-{i}", "artist": "Somebody", "set": "modern", "added": added}  # noqa: E731
+_mfound = [_m(i) for i in range(100, 200)]
+_mnew, _mkeep = _art.merge_modern(_mfound, [], ["aic", "cma"], True)
+check("modern art: the first day brings a bigger batch, later days a smaller one", len(_mnew) == _art.MODERN_FIRST_FILL and _mkeep == []
+      and len(_art.merge_modern(_mfound, [_m(1, 5)], ["aic"], True)[0]) == _art.MODERN_PER_REFRESH)
+_mold = [_m(i, added=i) for i in range(1, 91)] + [_m(500, 9, "cma"), {"id": "aic-900", "artist": "Claude Monet", "added": 3}]
+_mnew2, _mkeep2 = _art.merge_modern(_mfound + [_m(90)], _mold, ["aic"], True)
+check("modern art: the set stays within its share of the disk, swapping its oldest for new ones; works already here are not fetched again",
+      len(_mnew2) == _art.MODERN_PER_REFRESH and len(_mnew2) + len(_mkeep2) == _art.MODERN_MAX and "aic-90" in {w["id"] for w in _mkeep2} and "aic-1" not in {w["id"] for w in _mkeep2}
+      and "aic-90" not in {w["id"] for w in _mnew2} and not any(w["id"] in ("cma-500", "aic-900") for w in _mkeep2))
+check("modern art: switched off, nothing is fetched and the set leaves the disk; a museum unticked takes its works with it",
+      _art.merge_modern(_mfound, _mold, ["aic", "cma"], False) == ([], []) and all(w["id"].startswith("cma-") for w in _art.merge_modern([], _mold, ["cma"], True)[1])
+      and len(_art.merge_modern([], _mold, ["cma"], True)[1]) == 1)
+check("modern art: a work the artists' set already holds is not fetched twice", [w["id"] for w in _art.merge_modern([_m(1), _m(2)], [], ["aic"], True, {"aic-1"})[0]] == ["aic-2"])
+_cnew, _ckeep = _art.merge([], _mold, ["Claude Monet", "Somebody"], ["aic", "cma"])
+check("modern art: the artists' set never counts modern works as its own", [w["id"] for w in _ckeep] == ["aic-900"])
+
+_ms = load_settings()
+check("modern art: on by default, off when the setting says so", _art.modern(_ms) is True
+      and _art.modern(_dcl3.replace(_ms, cfg={**_ms.cfg, "photos": {**_ms.cfg["photos"], "art_modern": False}})) is False)
+_mv, _me = _manage.validate_config({"photos": {"seconds_per_photo": 20, "art_modern": False}})
+_mv2, _ = _manage.validate_config({"photos": {"seconds_per_photo": 20}})
+check("modern art: the settings page can switch it off; an older copy of the page that does not send it changes nothing",
+      _mv["photos"]["art_modern"] is False and not _me and "art_modern" not in _mv2["photos"] and _manage.editable_config(_ms)["photos"]["art_modern"] is True)
+_msch, _mschp = _schema.check({"photos": {"art_modern": "banana"}}, _config.DEFAULTS)
+check("modern art: a hand-typed wrong value in the settings file falls back to on, with a note", _msch["photos"]["art_modern"] is True and len(_mschp) == 1)
+if not checks[-1]: print("   ", _msch["photos"], _mschp)
+
+
+def _jpeg3(w: int, h: int) -> bytes:
+    b = _io3.BytesIO(); _Img.new("RGB", (w, h), (40, 90, 160)).save(b, "JPEG"); return b.getvalue()
+
+
+def _museums(counter: dict, aic_fails: bool = False):
+    aic = load("art_modern_aic.json")
+
+    def handle(request: _hx.Request) -> _hx.Response:
+        host, path = request.url.host, request.url.path
+        counter[host] = counter.get(host, 0) + 1
+        if host == "api.artic.edu":
+            body = json.loads(request.content or b"{}")
+            if "artwork_type_id" in json.dumps(body):
+                if aic_fails:
+                    return _hx.Response(503)
+                counter["modern_queries"] = counter.get("modern_queries", 0) + 1
+                counter.setdefault("ranges", []).append(body["query"]["bool"]["must"][1]["range"]["date_start"])
+                return _hx.Response(200, json={**aic, "pagination": {"total_pages": 1}})
+            return _hx.Response(200, json={"data": []})
+        if host == "openaccess-api.clevelandart.org":
+            counter.setdefault("asked", []).extend(request.url.params.keys())
+            if request.url.params.get("created_after"):
+                return _hx.Response(200, json=load("art_modern_cma.json"))
+            return _hx.Response(200, json={"data": [{"id": 135382, "title": "The Red Kerchief", "creation_date": "c. 1868-73", "creators": [{"description": "Claude Monet (French, 1840-1926)"}],
+                                                     "images": {"web": {"url": "https://openaccess-cdn.clevelandart.org/1958.39/1958.39_web.jpg"}}}]})
+        if host == "www.artic.edu":
+            counter.setdefault("sizes", []).append(path.split("/full/")[1].split("/")[0])
+            return _hx.Response(200, content=_jpeg3(843, 600), headers={"content-type": "image/jpeg"})
+        if host == "openaccess-cdn.clevelandart.org":
+            return _hx.Response(200, content=_jpeg3(900, 700), headers={"content-type": "image/jpeg"})
+        return _hx.Response(404)
+    return handle
+
+
+async def _refresh3(st, **kw):
+    counter: dict = {}
+    async with _hx.AsyncClient(transport=_hx.MockTransport(_museums(counter, **kw))) as c:
+        return await _art.refresh(c, st), counter
+
+with _tmp3.TemporaryDirectory() as _d3:
+    _cfg3 = _copy3.deepcopy(_ms.cfg); _cfg3["photos"].update({"artists": ["Claude Monet"], "art_sources": ["aic", "cma"], "art_modern": True})
+    _st3 = _dcl3.replace(_ms, cfg=_cfg3, root=Path(_d3), mock=False)
+    _r3, _c3 = _aio2.run(_refresh3(_st3))
+    _w3 = _r3["works"]
+    check("modern art: a refresh fetches works from both museums, saves them and lists them for the slideshow",
+          len(_w3) == 16 and sum(1 for w in _w3 if w.get("set") == "modern") == 15 and not _r3["errors"] and all((Path(_d3) / "cache" / "art" / w["file"]).exists() for w in _w3)
+          and len(_art.catalog(_st3)) == 16 and sum(1 for x in _art.catalog(_st3) if x.get("modern")) == 15 and all(x["art"] and x["url"].startswith("/art/") for x in _art.catalog(_st3))
+          and [x["caption"] for x in _art.catalog(_st3) if not x.get("modern")] == ["The Red Kerchief — Claude Monet, c. 1868-73"])
+    if not checks[-1]: print("   ", len(_w3), _r3["errors"], _c3)
+    check("modern art: it asks for 1950 to today and for 1900 to 1949, and for the small size where copyright applies",
+          _c3["ranges"] == [{"gte": 1950}, {"gte": 1900, "lte": 1949}] and sorted(set(_c3["sizes"])) == ["1686,", "843,"] and _c3["sizes"].count("1686,") == 3)
+    if not checks[-1]: print("   ", _c3)
+    _r3b, _c3b = _aio2.run(_refresh3(_st3))
+    check("modern art: the next day nothing already saved is downloaded again", len(_r3b["works"]) == 16 and "www.artic.edu" not in _c3b and "openaccess-cdn.clevelandart.org" not in _c3b)
+    _r3c, _c3c = _aio2.run(_refresh3(_st3, aic_fails=True))
+    check("modern art: with the museum unreachable the saved works stay and the problem is noted", len(_r3c["works"]) == 16 and any("modern art (aic)" in e for e in _r3c["errors"]))
+    _cfg3["photos"]["art_sources"] = ["cma"]
+    _r3d, _ = _aio2.run(_refresh3(_dcl3.replace(_st3, cfg=_cfg3)))
+    check("modern art: unticking a museum removes its works and their files", {w["id"].split("-")[0] for w in _r3d["works"]} == {"cma"} and len(list((Path(_d3) / "cache" / "art").glob("aic-*"))) == 0)
+    _cfg3["photos"]["art_modern"] = False
+    _r3e, _c3e = _aio2.run(_refresh3(_dcl3.replace(_st3, cfg=_cfg3)))
+    check("modern art: switched off, no by-date search is made and the saved works and files are removed",
+          [w["id"] for w in _r3e["works"]] == ["cma-135382"] and "modern_queries" not in _c3e and not any(k == "created_after" for k in _c3e.get("asked", []))
+          and [f.name for f in (Path(_d3) / "cache" / "art").glob("*.jpg")] == ["cma-135382.jpg"])
+    if not checks[-1]: print("   ", _r3e, _c3e)
+check("modern art: the sample board shows one modern work with its long credit line, and none when switched off",
+      [x["caption"] for x in _art.catalog(_dcl3.replace(_ms, mock=True)) if x.get("modern")] == ["Starry Night and the Astronauts — Alma Thomas, 1972"]
+      and not any(x.get("modern") for x in _art.catalog(_dcl3.replace(_ms, mock=True, cfg={**_ms.cfg, "photos": {**_ms.cfg["photos"], "art_modern": False}}))))
 
 print(f"\n{sum(checks)}/{len(checks)} checks passed")
 sys.exit(0 if all(checks) else 1)

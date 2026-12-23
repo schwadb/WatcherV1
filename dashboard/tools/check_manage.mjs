@@ -74,6 +74,15 @@ const newsNow = await api("/api/news");
 check("ticker mixes quotes with headlines", newsNow.status === 200 && newsNow.data.data.headlines.some((h) => h.kind === "quote" && h.source === "Quote") && newsNow.data.data.headlines.every((h) => h.title.length <= 200), String(newsNow.status));
 const photosNow = await api("/api/photos");
 check("slideshow sends captioned paintings beside the photos, with the spacing and order", photosNow.status === 200 && photosNow.data.data.art.some((p) => p.art && p.caption) && !photosNow.data.data.photos.some((p) => p.art) && photosNow.data.data.art_every === 4 && photosNow.data.data.order === "shuffle", String((photosNow.data.data || {}).paintings));
+const modernShown = photosNow.data.data.art.filter((p) => p.modern);
+check("slideshow includes modern art, credited to the museum with the artist's copyright notice", modernShown.length === 1 && /Alma Thomas, 1972$/.test(modernShown[0].caption) && /^Art Institute of Chicago · © Estate of Alma Thomas/.test(modernShown[0].credit), JSON.stringify(modernShown));
+const modernOff = await api("/api/settings", { method: "PUT", json: { config: { photos: { seconds_per_photo: 20, order: "shuffle", max_upload_mb: 25, fit: "fit", art: true, art_every: 4, artists: "", art_modern: false } } } });
+const photosNoModern = await api("/api/photos");
+check("modern art can be switched off on its own, leaving the other paintings", modernOff.status === 200 && (await api("/api/settings")).data.config.photos.art_modern === false && photosNoModern.data.data.art.length === 3 && !photosNoModern.data.data.art.some((p) => p.modern), JSON.stringify(photosNoModern.data.data.art.map((p) => p.id)));
+const modernKept = await api("/api/settings", { method: "PUT", json: { config: { photos: { seconds_per_photo: 20, order: "shuffle", max_upload_mb: 25, fit: "fit", art: true, art_every: 4, artists: "" } } } });
+check("modern art: a save that does not mention the switch leaves it as it was", modernKept.status === 200 && (await api("/api/settings")).data.config.photos.art_modern === false);
+await api("/api/settings", { method: "PUT", json: { config: { photos: { seconds_per_photo: 20, order: "shuffle", max_upload_mb: 25, fit: "fit", art: true, art_every: 4, artists: "", art_modern: true } } } });
+check("modern art: switched back on", (await api("/api/photos")).data.data.art.filter((p) => p.modern).length === 1);
 const artOff = await api("/api/settings", { method: "PUT", json: { config: { photos: { seconds_per_photo: 20, order: "shuffle", max_upload_mb: 25, fit: "fit", art: false, art_every: 4, artists: "" }, todo: { max_items: 8 }, news: { feeds: [{ name: "NPR", url: "https://feeds.npr.org/1001/rss.xml" }], quotes: false, quote_every: 3 } } } });
 const afterOff = await api("/api/settings");
 check("paintings and quotes can be turned off", artOff.status === 200 && afterOff.data.config.photos.art === false && afterOff.data.config.news.quotes === false && (await api("/api/photos")).data.data.paintings === 0, JSON.stringify(afterOff.data.config.photos));
@@ -1166,6 +1175,42 @@ const beatSeen = tvBeat.waitForRequest((r) => r.url().endsWith("/api/tv/heartbea
 await tvBeat.goto(base + "/", { waitUntil: "load" });
 check("TV page: it tells the server it is alive as soon as it loads", await beatSeen);
 await tvBeat.close();
+
+// ---- modern and recent art: the switch on the phone page, and the long credit line on the TV ----
+{
+  await page.goto(base + "/manage#settings", { waitUntil: "load" });
+  await page.waitForFunction(() => document.querySelector('input[name="photos.art_modern"]').checked === true && document.querySelector('input[name="photos.seconds_per_photo"]').value !== "");
+  await page.uncheck('input[name="photos.art_modern"]');
+  await page.click('form[data-section="photos"] button[type=submit]');
+  await page.waitForFunction(() => /^Saved/.test(document.getElementById("toast").textContent));
+  const offNow = (await api("/api/settings")).data.config.photos, artNow = (await api("/api/photos")).data.data.art;
+  check("modern art: the phone page's switch turns it off and keeps the other photo settings", offNow.art_modern === false && offNow.art === true && offNow.art_every === 4 && !artNow.some((p) => p.modern) && artNow.length === 3, JSON.stringify(offNow));
+  await page.reload({ waitUntil: "load" });
+  await page.waitForFunction(() => document.querySelector('input[name="photos.seconds_per_photo"]').value !== "");
+  check("modern art: the phone page shows the switch as off after a reload", await page.evaluate(() => document.querySelector('input[name="photos.art_modern"]').checked === false));
+  await page.check('input[name="photos.art_modern"]');
+  await page.click('form[data-section="photos"] button[type=submit]');
+  await page.waitForFunction(() => /^Saved/.test(document.getElementById("toast").textContent));
+  check("modern art: and back on", (await api("/api/settings")).data.config.photos.art_modern === true && (await api("/api/photos")).data.data.art.some((p) => p.modern));
+  for (const [label, w, h] of [["a 1080p TV", 1920, 1080], ["a small TV", 1280, 720]]) {
+    const tvArt = await browser.newPage({ viewport: { width: w, height: h } });
+    await tvArt.route("**/api/alerts", (r) => r.fulfill({ status: 404, contentType: "application/json", body: "{}" }));
+    await tvArt.route("**/api/photos", async (r) => {
+      const resp = await r.fetch(); const j = await resp.json();
+      j.data.photos = []; j.data.art = j.data.art.filter((a) => a.modern);
+      await r.fulfill({ response: resp, json: j });
+    });
+    await tvArt.goto(base + "/", { waitUntil: "load" });
+    await tvArt.waitForFunction(() => /Alma Thomas/.test(document.getElementById("photo-caption").textContent), null, { timeout: 30000 }).catch(() => {});
+    const m = await tvArt.evaluate(() => {
+      const cap = document.getElementById("photo-caption"), c = cap.getBoundingClientRect(), b = cap.parentElement.getBoundingClientRect();
+      return { text: cap.innerText, inside: c.left >= b.left && c.right <= b.right && c.top >= b.top && c.bottom <= b.bottom, share: Math.round((c.height / b.height) * 100), credit: getComputedStyle(cap.querySelector(".credit") || cap).fontSize };
+    });
+    check(`modern art on ${label}: the caption names the work and artist, with the museum and copyright notice beneath, inside the picture's box`,
+      /^Starry Night and the Astronauts — Alma Thomas, 1972\nArt Institute of Chicago · © Estate of Alma Thomas .*New York$/.test(m.text) && m.inside && m.share < 25, JSON.stringify(m));
+    await tvArt.close();
+  }
+}
 
 await browser.close();
 stub.close();

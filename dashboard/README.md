@@ -188,6 +188,28 @@ ones. Paintings have their own shuffled deck, so each shows once before any
 repeats. A caption gives the title, artist and year.
 Settings → Photos: turn it off, change how often, or name your own artists.
 
+**Modern and recent art** is mixed in with them: paintings and drawings picked
+by date, from 1900 to today, rather than by artist (Rothko, Miró, Agnes
+Martin, Alma Thomas, Gerhard Richter, Kerry James Marshall and several hundred
+more). About 40 arrive on the first day and up to 24 more each day after, to a
+set of 90, which then swaps its oldest for new ones. Two thirds are from 1950
+on. Things worth knowing:
+
+- Art made after about 1930 is still in copyright, so the museums' free
+  "open access" collections stop there. The newer works come from the Art
+  Institute of Chicago alone, whose website terms allow its pictures "for
+  noncommercial educational and personal use" when the artist and the museum
+  are named. That covers a screen in your home. It does not cover publishing
+  the pictures, so do not copy them out of the `cache/art` folder to a website.
+- The museum serves those pictures no wider than 843 pixels, so they are a
+  little softer than the old masters on a big screen.
+- The line under the caption names the museum and, where the museum gives one,
+  the artist's copyright notice.
+- Nudes and violent subjects are left out, going by each work's title and the
+  museum's own subject tags. The filter is simple and can miss one.
+- Settings → Photos → "Also show modern and recent art" turns the set off; its
+  pictures are then removed from the computer at the next daily refresh.
+
 ## Part 5: Reboot
 
 In the **System** tab press **Reboot** (or type `sudo reboot`). The computer

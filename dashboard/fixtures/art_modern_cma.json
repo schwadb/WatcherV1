@@ -1,0 +1,134 @@
+{
+ "note": "Real records from the Cleveland Museum of Art's open-access API (CC0), drawings made after 1900, trimmed.",
+ "info": {
+  "total": 310
+ },
+ "data": [
+  {
+   "id": 108112,
+   "accession_number": "1925.737",
+   "title": "Youth",
+   "creation_date": "1920s",
+   "images": {
+    "web": {
+     "url": "https://openaccess-cdn.clevelandart.org/1925.737/1925.737_web.jpg",
+     "width": "677",
+     "height": "893",
+     "filesize": "378963",
+     "filename": "1925.737_web.jpg"
+    }
+   },
+   "creators": [
+    {
+     "description": "Jean Ulen (American, 1900–1988)"
+    }
+   ],
+   "has_conservation_images": false
+  },
+  {
+   "id": 109005,
+   "accession_number": "1927.177",
+   "title": "Nude Figure",
+   "creation_date": "c. 1927",
+   "images": {
+    "web": {
+     "url": "https://openaccess-cdn.clevelandart.org/1927.177/1927.177_web.jpg",
+     "width": "555",
+     "height": "893",
+     "filesize": "313691",
+     "filename": "1927.177_web.jpg"
+    }
+   },
+   "creators": [
+    {
+     "description": "William Sommer (American, 1867–1949)"
+    }
+   ],
+   "has_conservation_images": false
+  },
+  {
+   "id": 101501,
+   "accession_number": "1920.282",
+   "title": "Idle Days, Gloucester, Massachusetts",
+   "creation_date": "c. 1920",
+   "images": {
+    "web": {
+     "url": "https://openaccess-cdn.clevelandart.org/1920.282/1920.282_web.jpg",
+     "width": "1180",
+     "height": "893",
+     "filesize": "231642",
+     "filename": "1920.282_web.jpg"
+    }
+   },
+   "creators": [
+    {
+     "description": "Caroline E. Coit (American, c. 1860–1934)"
+    }
+   ],
+   "has_conservation_images": false
+  },
+  {
+   "id": 92966,
+   "accession_number": "1924.1242",
+   "title": "St. George",
+   "creation_date": "1924",
+   "images": {
+    "web": {
+     "url": "https://openaccess-cdn.clevelandart.org/1924.1242/1924.1242_web.jpg",
+     "width": "1263",
+     "height": "889",
+     "filesize": "260471",
+     "filename": "1924.1242_web.jpg"
+    }
+   },
+   "creators": [
+    {
+     "description": "Carl William Broemel (American, 1891–1984)"
+    }
+   ],
+   "has_conservation_images": false
+  },
+  {
+   "id": 109584,
+   "accession_number": "1928.215",
+   "title": "Provincetown Having Its Morning Fog",
+   "creation_date": "1927–28",
+   "images": {
+    "web": {
+     "url": "https://openaccess-cdn.clevelandart.org/1928.215/1928.215_web.jpg",
+     "width": "683",
+     "height": "893",
+     "filesize": "133475",
+     "filename": "1928.215_web.jpg"
+    }
+   },
+   "creators": [
+    {
+     "description": "Grace V. Kelly (American, 1877–1950)"
+    }
+   ],
+   "has_conservation_images": false
+  },
+  {
+   "id": 147767,
+   "accession_number": "1974.143",
+   "title": "Défense d'un village après Charleroi",
+   "creation_date": "1914",
+   "images": {
+    "web": {
+     "url": "https://openaccess-cdn.clevelandart.org/1974.143/1974.143_web.jpg",
+     "width": "900",
+     "height": "754",
+     "filesize": "418656",
+     "filename": "1974.143_web.jpg"
+    }
+   },
+   "creators": [
+    {
+     "description": "Auguste Louis Lepère (French, 1849–1918)"
+    }
+   ],
+   "has_conservation_images": false
+  }
+ ]
+}

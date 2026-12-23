@@ -62,7 +62,7 @@ DEFAULTS: dict[str, Any] = {
         "seconds": 12,        # per screen of six symbols
         "headlines": True,
     },
-    "photos": {"album_link": "", "folder": "photos", "seconds_per_photo": 20, "order": "shuffle", "rescan_minutes": 5, "max_size": 1920, "max_upload_mb": 25, "fit": "fit", "art": True, "art_every": 4, "art_per_artist": 5, "artists": [], "art_sources": ["aic", "met", "cma"], "captions": True, "memories": True},
+    "photos": {"album_link": "", "folder": "photos", "seconds_per_photo": 20, "order": "shuffle", "rescan_minutes": 5, "max_size": 1920, "max_upload_mb": 25, "fit": "fit", "art": True, "art_every": 4, "art_per_artist": 5, "artists": [], "art_sources": ["aic", "met", "cma"], "art_modern": True, "captions": True, "memories": True},
     "todo": {"max_items": 8},
     "now_playing": {"provider": "off", "refresh_seconds": 10, "device_name": "Dashboard"},
     "panels": {

@@ -79,7 +79,7 @@ def editable_config(settings: Settings) -> dict[str, Any]:
                     "auto_times": markets_auto_times(settings.timezone),
                     "seconds": int((c.get("markets") or {}).get("seconds") or 12), "headlines": bool((c.get("markets") or {}).get("headlines", True))},
         "news": {"page_images": (c.get("news") or {}).get("page_images", True), "video": (c.get("news") or {}).get("video", "abc"), "feeds": [{"name": f.get("name", ""), "url": f.get("url", "")} for f in (c["news"].get("feeds") or []) if isinstance(f, dict)], "quotes": c["news"].get("quotes", True), "quote_every": c["news"].get("quote_every", 4)},
-        "photos": {k: c["photos"].get(k, DEFAULTS["photos"][k]) for k in ("seconds_per_photo", "order", "max_upload_mb", "fit", "art", "art_every", "artists", "art_sources", "captions", "memories")},
+        "photos": {k: c["photos"].get(k, DEFAULTS["photos"][k]) for k in ("seconds_per_photo", "order", "max_upload_mb", "fit", "art", "art_every", "artists", "art_sources", "art_modern", "captions", "memories")},
         "todo": {"max_items": (c.get("todo") or {}).get("max_items", 8)},
         "now_playing": {"provider": (c.get("now_playing") or {}).get("provider", "off"), "device_name": (c.get("now_playing") or {}).get("device_name") or "Dashboard"},
         "display": {k: c["display"].get(k, DEFAULTS["display"][k]) for k in ("reload_at", "screen_off", "screen_on", "dim_from", "dim_level", "night_mode", "night_from", "night_to", "control", "start_at_login", "locked_kiosk", "stop_idle_lock", "text_size", "safe_edge")},
@@ -303,6 +303,8 @@ def validate_config(body: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
                           "captions": bool((body["photos"] or {}).get("captions", True)), "memories": bool((body["photos"] or {}).get("memories", True)),
                           "art_sources": [k for k in ("aic", "met", "cma") if k in [str(x).strip().lower() for x in ((body["photos"] or {}).get("art_sources") or [])]] or ["aic", "met", "cma"],
                           "artists": [str(a).strip()[:60] for a in (((body["photos"] or {}).get("artists") or "").split(",") if isinstance((body["photos"] or {}).get("artists"), str) else ((body["photos"] or {}).get("artists") or [])) if str(a).strip()][:30]}
+        if "art_modern" in (body["photos"] or {}):  # an older copy of the page does not send it
+            clean["photos"]["art_modern"] = bool(body["photos"]["art_modern"])
     if "todo" in body:
         clean["todo"] = {"max_items": int(num("todo", "max_items", 1, 20, int) or 8)}
     if "now_playing" in body:
