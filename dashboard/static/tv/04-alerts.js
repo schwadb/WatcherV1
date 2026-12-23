@@ -87,6 +87,7 @@
       L.marker(center, { icon: L.divIcon({ className: "radar-here", iconSize: [14, 14] }), interactive: false }).addTo(takeover.map);
     }
     syncTakeoverLayers();
+    drawRoads();
     setTimeout(() => takeover.map.invalidateSize(), 300);
   }
   function syncTakeoverLayers() {

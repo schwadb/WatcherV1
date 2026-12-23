@@ -41,6 +41,7 @@ DEFAULTS: dict[str, Any] = {
         "basemap": "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
         "labels": "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
     },
+    "roads": {"show": "all", "miles": 100, "ticker": True},  # winter road conditions on the radar map: all | trouble | off (Settings → Weather)
     "stocks": {
         "symbols": {"SPY": "S&P 500", "DIA": "Dow Jones", "QQQ": "Nasdaq 100"},
         "refresh_minutes_open": 2,
@@ -225,6 +226,7 @@ class Settings:
                 "todo": 30,
             },
             "radar": {"zoom": c["radar"]["zoom"], "frame_ms": c["radar"]["frame_ms"], "provider": c["radar"]["provider"]},
+            "roads": {"show": str((c.get("roads") or {}).get("show", "all")).lower(), "ticker": bool((c.get("roads") or {}).get("ticker", True))},
             "photos": {"seconds_per_photo": c["photos"]["seconds_per_photo"], "fit": (c.get("photos") or {}).get("fit", "fit")},
             "calendar": {"days_ahead": c["calendar"]["days_ahead"], "max_events": c["calendar"]["max_events"],
                          "family_view": "list" if str(c["calendar"].get("family_view") or "").lower() == "list" else "month"},

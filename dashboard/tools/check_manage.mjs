@@ -803,6 +803,135 @@ check("no TV page errors", tvErrors.length === 0, tvErrors.join(" | "));
   check("slideshow: no page errors in the stop-and-go run", errs.length === 0, errs.join(" | "));
   await ctx.close();
 }
+// ---- road conditions on the radar map (Nebraska 511): the lines, the colour key, the nearest trouble, the settings ----
+{
+  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, serviceWorkers: "block" });
+  const rp = await ctx.newPage();
+  const errs = []; rp.on("pageerror", (e) => errs.push(e.message));
+  await rp.route("**/api/alerts", (route) => route.fulfill({ status: 404, json: { detail: "off" } }));
+  // how much of each colour is drawn on the road layer: green = normal, blue = partly covered, pink = completely covered
+  const ink = () => rp.evaluate(() => {
+    const out = { surfaces: document.querySelectorAll("#map .leaflet-roads-pane canvas").length, green: 0, blue: 0, pink: 0 };
+    const c = document.querySelector("#map .leaflet-roads-pane canvas");
+    if (!c || !c.width) return out;
+    const px = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+    for (let i = 0; i < px.length; i += 4) {
+      const [r, g, b, a] = [px[i], px[i + 1], px[i + 2], px[i + 3]];
+      if (a > 60 && g > 150 && r < 110 && b < 60) out.green++;
+      else if (a > 200 && r < 90 && g > 120 && g < 200 && b > 200) out.blue++;
+      else if (a > 200 && r > 200 && g < 120 && b > 200) out.pink++;
+    }
+    return out;
+  });
+  const look = () => rp.evaluate(() => {
+    const rect = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width }; };
+    const box = document.getElementById("radar-roads"), panel = rect(document.querySelector(".panel.radar"));
+    const time = rect(document.getElementById("radar-time")), credit = rect(document.getElementById("radar-attrib")), b = rect(box);
+    return {
+      shown: !box.classList.contains("hidden") && b.w > 0, text: box.innerText.replace(/\s+/g, " ").trim(),
+      inside: b.l >= panel.l && b.r <= panel.r + 1 && b.t >= panel.t && b.b <= panel.b + 1,
+      rows: [...box.querySelectorAll(".rr-list li")].filter((li) => li.getBoundingClientRect().height > 0).map((li) => li.querySelector("b").textContent),
+      credit: document.getElementById("radar-attrib").textContent,
+      creditClear: time.w === 0 || credit.l >= time.r || credit.t >= time.b || credit.b <= time.t,
+      ticker: [...document.querySelectorAll(".ticker-item.roads")].map((e) => e.textContent)[0] || "",
+      jobs: window.dashboardTimers().filter((n) => n === "poll:roads").length,
+    };
+  });
+  const open = async () => { await rp.goto(base + "/", { waitUntil: "load" }); await rp.waitForFunction(() => !!document.querySelector("#map.leaflet-container") && document.getElementById("radar-time").textContent !== "", null, { timeout: 15000 }).catch(() => {}); await rp.waitForTimeout(1500); };
+  const roadsNow = async (want) => { for (let i = 0; i < 40; i++) { const r = await api("/api/roads"); if (want(r)) return r; await new Promise((res) => setTimeout(res, 500)); } return api("/api/roads"); };
+  await api("/api/settings", { method: "PUT", json: { config: { roads: { show: "all", miles: 100, ticker: true } } } });
+  await roadsNow((r) => r.status === 200 && r.data.ok);
+  await open();
+  await rp.waitForSelector("#radar-roads:not(.hidden)", { timeout: 15000 }).catch(() => {});
+  const home = await look(), homeInk = await ink();
+  check("roads: the radar map shows the highways near home in the 511 colours, with a key that says how many miles are affected",
+    home.shown && home.inside && /^ROADS\s*Partly covered \d+ mi\s*Completely covered \d+ mi/i.test(home.text) && homeInk.surfaces === 1 && homeInk.green > 50 && homeInk.blue > 200 && homeInk.pink > 200 && home.jobs === 1, JSON.stringify({ home, homeInk }));
+  check("roads: the credit the data's licence asks for is on the map, and does not run under the radar's clock", /Roads: NE, KS 511 via Iowa DOT$/.test(home.credit) && home.creditClear && home.rows.length === 0, JSON.stringify(home));
+  check("roads: the news ticker mentions the snow, with the nearest road", /^Roads\s*Snow or ice on \d+ of \d+ highway sections within 100 miles.*Nearest: NE 4,/.test(home.ticker), home.ticker);
+  for (let i = 0; i < 8 && !(await rp.evaluate(() => document.body.classList.contains("page-weather"))); i++) { await rp.keyboard.press("ArrowRight"); await rp.waitForTimeout(900); }
+  await rp.waitForTimeout(1200);
+  const wx = await look(), wxInk = await ink();
+  check("roads: on the Weather page the box lists the four nearest roads with snow or ice, nearest first, inside the radar panel",
+    wx.shown && wx.inside && wx.rows.length === 4 && wx.rows[0] === "NE 4, 3 miles west of Daykin to Plymouth" && wx.rows[1] === "NE 4, Plymouth to Beatrice" && /<1 mi/.test(wx.text) && wx.creditClear && wxInk.surfaces === 1 && wxInk.pink > 200, JSON.stringify({ wx, wxInk }));
+  // the settings page: the Weather card carries the three road settings
+  await page.goto(base + "/manage#settings", { waitUntil: "load" });
+  await page.waitForFunction(() => document.querySelector('select[name="roads.show"]').value === "all" && document.querySelector('input[name="roads.miles"]').value === "100");
+  await page.selectOption('select[name="roads.show"]', "trouble");
+  await page.fill('input[name="roads.miles"]', "60");
+  await page.uncheck('input[name="roads.ticker"]');
+  await page.click('form[data-section="weather"] button[type=submit]');
+  await page.waitForFunction(() => /^Saved/.test(document.getElementById("toast").textContent));
+  const saved = (await api("/api/settings")).data.config.roads;
+  const pub = (await (await fetch(base + "/api/config")).json()).roads;
+  const closer = await roadsNow((r) => r.status === 200 && r.data.ok && r.data.data.radius_miles === 60);
+  check("roads: the settings page saves the choice, the distance and the ticker switch", saved.show === "trouble" && saved.miles === 60 && saved.ticker === false && pub.show === "trouble" && pub.ticker === false && closer.data.data.radius_miles === 60, JSON.stringify({ saved, pub }));
+  await open();
+  await rp.waitForSelector("#radar-roads:not(.hidden)", { timeout: 15000 }).catch(() => {});
+  const only = await look(), onlyInk = await ink();
+  check("roads: 'only roads with snow or ice' leaves the normal roads off the map, and the ticker switch keeps it out of the ticker", only.shown && onlyInk.green === 0 && onlyInk.blue > 200 && onlyInk.pink > 200 && only.ticker === "", JSON.stringify({ only, onlyInk }));
+  const bad = await api("/api/settings", { method: "PUT", json: { config: { roads: { show: "sideways", miles: 5000 } } } });
+  check("roads: a choice that does not exist, or a silly distance, is refused", bad.status === 422 && bad.data.errors.length === 2, JSON.stringify(bad.data));
+  const off = await api("/api/settings", { method: "PUT", json: { config: { roads: { show: "off", miles: 60, ticker: true } } } });
+  const gone = await roadsNow((r) => r.status === 404);
+  const health = (await api("/api/health")).data;
+  await open();
+  const none = await look(), noneInk = await ink();
+  check("roads: switched off, nothing is fetched and the map is the plain radar again", off.status === 200 && gone.status === 404 && !("roads" in health.sources) && !none.shown && noneInk.green + noneInk.blue + noneInk.pink === 0 && !/511/.test(none.credit) && none.ticker === "" && none.jobs === 0, JSON.stringify({ none, noneInk, status: gone.status }));
+  await api("/api/settings", { method: "PUT", json: { config: { roads: { show: "all", miles: 100, ticker: true } } } });
+  const back = await roadsNow((r) => r.status === 200 && r.data.ok);
+  check("roads: switched back on, the reports return", back.status === 200 && back.data.data.sections > 100, String(back.status));
+  await rp.unroute("**/api/alerts");  // with the sample storm warning up, its big radar carries the road lines too
+  await rp.goto(base + "/", { waitUntil: "load" });
+  await rp.waitForFunction(() => !!document.querySelector("#takeover-map .leaflet-roads-pane canvas"), null, { timeout: 15000 }).catch(() => {});
+  await rp.waitForTimeout(1000);
+  const storm = await rp.evaluate(() => {
+    const all = document.querySelectorAll("#takeover-map .leaflet-roads-pane canvas"), c = all[0];
+    let pink = 0;
+    if (c && c.width) { const px = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 200 && px[i] > 200 && px[i + 1] < 120 && px[i + 2] > 200) pink++; }
+    return { up: document.body.classList.contains("overlay-open"), surfaces: all.length, pink };
+  });
+  check("roads: the storm-mode radar shows the road lines too", storm.up && storm.surfaces === 1 && storm.pink > 500, JSON.stringify(storm));
+  // as the day goes on: the roads clear, then the reports stop arriving, then the snow is back
+  const ctx2 = await browser.newContext({ viewport: { width: 1920, height: 1080 }, serviceWorkers: "block" });
+  const up = await ctx2.newPage();
+  up.on("pageerror", (e) => errs.push(e.message));
+  await up.route("**/api/alerts", (route) => route.fulfill({ status: 404, json: { detail: "off" } }));
+  let stage = 0, asked = 0;
+  await up.route("**/api/roads", async (route) => {
+    const res = await route.fetch(); const env = await res.json(); const d = env.data; asked++;
+    if (stage === 1) { for (const sg of d.segments) sg.level = 1; Object.assign(d, { trouble: 0, worst: 1, nearest: [], headline: "", levels: d.levels.filter((l) => l.level === 1), updated: new Date(Date.parse(d.updated) + 600000).toISOString() }); }
+    if (stage === 2) Object.assign(d, { covered: false, stale: true, segments: [], levels: [], nearest: [], headline: "", trouble: 0, sections: 0 });
+    await route.fulfill({ response: res, json: env });
+  });
+  await up.clock.install({ time: new Date() });
+  await up.goto(base + "/", { waitUntil: "load" });
+  await up.waitForSelector("#radar-roads:not(.hidden)", { timeout: 15000 }).catch(() => {});
+  const seen = () => up.evaluate(() => {
+    const all = document.querySelectorAll("#map .leaflet-roads-pane canvas"), c = all[0], out = { surfaces: all.length, green: 0, pink: 0 };
+    if (c && c.width) { const px = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; for (let i = 0; i < px.length; i += 4) { if (px[i + 3] > 60 && px[i + 1] > 150 && px[i] < 110 && px[i + 2] < 60) out.green++; else if (px[i + 3] > 200 && px[i] > 200 && px[i + 1] < 120 && px[i + 2] > 200) out.pink++; } }
+    const box = document.getElementById("radar-roads");
+    return { ...out, shown: !box.classList.contains("hidden"), text: box.innerText.replace(/\s+/g, " ").trim(), ticker: document.querySelectorAll(".ticker-item.roads").length, credit: /511/.test(document.getElementById("radar-attrib").textContent) };
+  });
+  const onHome = () => up.evaluate(() => document.body.classList.contains("page-home"));
+  // the page asks again every five minutes; the jump also turns the page, so each look is taken back on the home page
+  const later = async (n) => {
+    stage = n; const was = asked;
+    for (let i = 0; i < 3 && asked === was; i++) { await up.clock.fastForward(306000); await up.waitForTimeout(700); }
+    for (let i = 0; i < 8 && !(await onHome()); i++) { await up.keyboard.press("ArrowRight"); await up.clock.runFor(1200); await up.waitForTimeout(200); }
+    await up.clock.runFor(1500); await up.waitForTimeout(300);
+    return seen();
+  };
+  await up.clock.runFor(1500);
+  const snowy = await seen(), cleared = await later(1), lost = await later(2), again = await later(0);
+  check("roads: when the roads clear the pink and blue go, the key says normal and the ticker line is dropped",
+    snowy.pink > 200 && snowy.ticker > 0 && cleared.pink === 0 && cleared.green > snowy.green && /^ROADS Normal within 100 miles/i.test(cleared.text) && cleared.ticker === 0 && cleared.surfaces === 1, JSON.stringify({ snowy, cleared }));
+  check("roads: when the reports stop arriving the lines, the key and the credit come off the map", !lost.shown && lost.green + lost.pink === 0 && !lost.credit && lost.ticker === 0, JSON.stringify(lost));
+  check("roads: when they return the map is drawn again exactly as before, on the same single drawing surface (even though they arrived while another page was up)",
+    again.shown && again.green === snowy.green && again.pink === snowy.pink && again.text.replace(/\d+:\d+ [AP]M/, "") === snowy.text.replace(/\d+:\d+ [AP]M/, "") && again.ticker > 0 && again.credit && again.surfaces === 1 && asked >= 4, JSON.stringify({ again, asked }));
+  await ctx2.close();
+  check("roads: no page errors", errs.length === 0, errs.join(" | "));
+  await ctx.close();
+}
 // ---- Markets page: its screens share the page's time, and it always opens on the overview ----
 {
   const mp = await (await browser.newContext({ viewport: { width: 1920, height: 1080 }, serviceWorkers: "block" })).newPage();
@@ -849,6 +978,7 @@ const stormAlert = (event, ends, takeover) => ({ id: event, event, severity: "Se
 await tv2.route("**/api/alerts", (route) => route.fulfill({ json: { ok: true, source: "alerts", fetched_at: inMin(-1), age_seconds: 60, stale: false, error: null, data: { count: 3,
   alerts: [stormAlert("Check Old Warning", inMin(-5), true), stormAlert("Check Tornado Warning", inMin(2), true), stormAlert("Check Flood Advisory", inMin(24 * 60), false)], top: stormAlert("Check Old Warning", inMin(-5), true), takeover: stormAlert("Check Old Warning", inMin(-5), true) } } }));
 await tv2.route("**/api/news", async (route) => { await new Promise((d) => setTimeout(d, 1500)); route.continue(); });  // the note reaches the ticker before the headlines
+await tv2.route("**/api/roads", (route) => route.fulfill({ status: 404, json: { detail: "off" } }));  // the long road line would make that first list long; this check needs it short
 await tv2.goto(base + "/", { waitUntil: "load" });
 await tv2.waitForTimeout(4000);
 const stale2 = await tv2.evaluate(() => ({ heads: [...document.querySelectorAll("#agenda .day-head")].map((h) => h.firstElementChild.textContent), today: document.querySelector("#agenda .day.today")?.textContent || "", all: document.getElementById("agenda").textContent,

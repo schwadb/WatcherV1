@@ -46,6 +46,12 @@ radar:
   basemap: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"
   labels: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
 
+# Winter road conditions drawn on the radar map: Nebraska 511 and the neighbouring states (free, no key).
+roads:
+  show: all                   # all = every highway (green = normal) | trouble = only snow or ice | off
+  miles: 100                  # how far from home to look (10-200)
+  ticker: true                # mention snowy or icy roads in the news ticker
+
 stocks:
   symbols:                    # Finnhub free tier has no index quotes, so use ETFs
     SPY: "S&P 500"

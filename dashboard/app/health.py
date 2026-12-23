@@ -44,7 +44,7 @@ HELPER_GRACE = 10 * 60        # tunnel / camera bridge may be down this long (th
 SOURCE_GRACE = 2 * 3600       # data may be this old before it is called a problem
 LOW_DISK_GB = 1.0
 TOPIC = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
-LABELS = {"weather": "The weather", "alerts": "Weather alerts", "radar": "The radar", "stocks": "Stocks", "calendar": "The calendar",
+LABELS = {"weather": "The weather", "alerts": "Weather alerts", "radar": "The radar", "roads": "The road conditions", "stocks": "Stocks", "calendar": "The calendar",
           "news": "The news", "sports": "Sports", "markets": "The Markets page", "photos": "The photo scan", "packages": "Package tracking",
           "nowplaying": "Now playing", "art": "The art prints", "album": "The shared photo album"}
 QUIET_SOURCES = {"nowplaying", "art"}  # their gaps are normal (nothing playing, a once-a-day fetch)

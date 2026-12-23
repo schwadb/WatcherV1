@@ -231,6 +231,16 @@
       </div>
       <label class="check"><input name="weather.takeover_sound" type="checkbox"> Play a chime when a warning takes over</label>
       <div class="row two">
+        <label>Road conditions on the radar map <select name="roads.show">
+          <option value="all">Show every highway (green = normal)</option>
+          <option value="trouble">Only roads with snow or ice</option>
+          <option value="off">Off</option>
+        </select></label>
+        <label>…for roads within this many miles <input name="roads.miles" type="number" min="10" max="200"></label>
+      </div>
+      <label class="check"><input name="roads.ticker" type="checkbox"> Mention snowy or icy roads in the news ticker</label>
+      <p class="hint">Road reports come from Nebraska 511 and the neighbouring states' 511 services, refreshed every 10 minutes in winter. Free, no account needed.</p>
+      <div class="row two">
         <label>Radar zoom (5 = region, 8 = county, 10 = town) <input name="radar.zoom" type="number" min="4" max="12"></label>
         <label>Radar source <select name="radar.provider">
           <option value="nws">NWS hi-def (US, recommended)</option>

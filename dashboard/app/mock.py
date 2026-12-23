@@ -11,6 +11,7 @@ from .sources import alerts as alerts_src
 from .sources import calendar as calendar_src
 from .sources import news as news_src
 from .sources import radar as radar_src
+from .sources import roads as roads_src
 from .sources import sports as sports_src
 from .sources import weather as weather_src
 
@@ -48,6 +49,18 @@ async def weather(settings: Settings) -> dict[str, Any]:
 async def alerts(settings: Settings) -> dict[str, Any]:
     # The fixture's Tornado Watch expires in 2099 (always active); its Wind Advisory is expired (always filtered).
     return alerts_src.parse(_load(settings, "alerts.json"), takeover_events=settings.cfg["weather"].get("takeover_events"))
+
+
+async def roads(settings: Settings) -> dict[str, Any]:
+    # The fixture is a real snowy morning; its clock is moved to "a few minutes ago" so it is never thrown out as old.
+    raw = _load(settings, "roads.json")
+    stamps = [f["properties"].get("FMEDATA_READ") or 0 for f in raw["features"]]
+    shift = (time.time() - 240) * 1000 - max(stamps)
+    for f in raw["features"]:
+        for key in ("FMEDATA_READ", "REPORT_UPDATED"):
+            if f["properties"].get(key):
+                f["properties"][key] += shift
+    return roads_src.parse(raw, settings)
 
 
 async def radar(settings: Settings) -> dict[str, Any]:

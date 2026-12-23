@@ -20,7 +20,7 @@ const put = async (config) => (await fetch(base + "/api/settings", { method: "PU
 // What must be on each page for it to count as drawn: [what it is, a CSS selector, the fewest there should be]
 const MUST = {
   home: [["the clock", "#clock-time", 1], ["weather", "#weather-temp", 1], ["calendar days", "#agenda .day", 2], ["stock tiles", "#quotes .quote", 2], ["news headlines", "#ticker-track .ticker-item", 2]],
-  weather: [["the temperature", "#weather-temp", 1], ["parts of the day", "#weather-parts .wx-part", 4], ["hours", "#hourly li", 4], ["the radar map", "#map.leaflet-container", 1]],
+  weather: [["the temperature", "#weather-temp", 1], ["parts of the day", "#weather-parts .wx-part", 4], ["hours", "#hourly li", 4], ["the radar map", "#map.leaflet-container", 1], ["the nearest roads with snow or ice", "#radar-roads .rr-list li", 4]],
   photos: [["a photo", "#photo-a, #photo-b", 1]],
   family: [["the month grid", "#cal-month .mday", 28], ["the to-do panel", ".todo", 1]],
   sports: [["game cards", "#page-scores-grid .game", 1]],

@@ -58,6 +58,7 @@
     startWidget("alerts", every("alerts", 300), renderAlerts, () => { state.alerts = null; $("alert-banner").classList.add("hidden"); document.body.classList.remove("has-alert"); });
     timers.every("alerts:redraw", 60000, () => { if (state.alerts) renderAlerts(state.alerts); });
     startWidget("radar", every("radar", 300), renderRadar);
+    if (cfg("roads.show", "all") !== "off" && cfg("panels.radar", true) !== false) startWidget("roads", 300, renderRoads, clearRoads);
     startWidget("stocks", 60, renderStocks);
     startWidget("sports", every("sports", 300), renderSports, () => $("sports").classList.add("hidden"));
     startWidget("calendar", every("calendar", 60), renderCalendar);  // asked often (it is only this computer answering), so an event added from a phone shows within a minute

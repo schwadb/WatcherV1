@@ -26,6 +26,7 @@ from .. import auth, tunnel
 from ..config import DEFAULTS, ROOT, Settings
 from ..screen import set_autostart
 from ..sources.markets import auto_times as markets_auto_times
+from ..sources import roads as roads_src
 
 from .common import CLOCK_STYLES, NEWS_VIDEO, PAGE_KEYS, SECRET_KEYS, STATE_TZ, _COLOR, _HHMM, _LEAGUE, _SYMBOL, _settings, require_pin
 
@@ -64,6 +65,7 @@ def editable_config(settings: Settings) -> dict[str, Any]:
         "remote": {"hostname": (c.get("remote") or {}).get("hostname") or ""},
         "scores": {"leagues": list((c.get("scores") or {}).get("leagues") or DEFAULTS["scores"]["leagues"]), "high_schools": list((c.get("scores") or {}).get("high_schools") or [])},
         "radar": {k: c["radar"].get(k, DEFAULTS["radar"][k]) for k in ("provider", "zoom")},
+        "roads": {"show": roads_src.show(settings), "miles": roads_src.miles(settings), "ticker": bool((c.get("roads") or {}).get("ticker", True))},
         "stocks": {"symbols": symbols},
         "calendars": [{"name": x.get("name", ""), "url": x.get("url", ""), "color": x.get("color", "")} for x in (c.get("calendars") or []) if isinstance(x, dict)],
         "calendar": {"days_ahead": c["calendar"].get("days_ahead", DEFAULTS["calendar"]["days_ahead"]),
@@ -206,6 +208,12 @@ def validate_config(body: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
         if provider not in PROVIDERS:
             errors.append("radar.provider must be one of " + ", ".join(PROVIDERS))
         clean["radar"] = {"provider": provider, "zoom": int(num("radar", "zoom", 4, 12, int) or 6)}
+    if "roads" in body:
+        rd = body["roads"] or {}
+        how = str(rd.get("show", "all")).strip().lower()
+        if how not in roads_src.SHOW:
+            errors.append("roads.show must be one of: " + ", ".join(roads_src.SHOW))
+        clean["roads"] = {"show": how, "miles": int(num("roads", "miles", roads_src.MIN_MILES, roads_src.MAX_MILES, int) or roads_src.DEFAULT_MILES), "ticker": bool(rd.get("ticker", True))}
     if "stocks" in body:
         symbols = {}
         for sym, name in ((body["stocks"] or {}).get("symbols") or {}).items():

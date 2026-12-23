@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -1509,6 +1509,125 @@ _tvsrc = "".join((ROOT / "static" / "tv" / n).read_text(encoding="utf-8") for n 
 check("TV script: repeating jobs go through the one timer list (no setInterval outside it)", _tvsrc.count("setInterval(") == 1 and "timers.every(" in _tvsrc and "window.dashboardTimers" in _tvsrc)
 check("TV script: every full-screen panel is on the one list that Escape and the quiet-room check use",
       all(f'overlays.add({{ id: "{i}"' in _tvsrc for i in ("takeover", "scores-full", "music-full", "chron-full", "globe-full", "cam-full", "cam-wall")) and _tvsrc.count("overlays.add({") == 8)  # seven panels and the line that explains it
+
+# ---- road conditions (Nebraska 511 and its neighbours, through the Iowa DOT's open map layer) -------------
+import copy as _cp  # noqa: E402
+import dataclasses as _dcl  # noqa: E402
+from app.sources import roads as _rd  # noqa: E402
+_rraw = load("roads.json")
+_rnow = datetime.fromtimestamp(max(f["properties"]["FMEDATA_READ"] for f in _rraw["features"]) / 1000, timezone.utc)
+_r = _rd.parse(_cp.deepcopy(_rraw), settings, now=_rnow)
+check("roads: a real snowy morning is read: every section gets a level, a colour key and lines the map can draw",
+      _r["covered"] and not _r["stale"] and _r["sections"] == 257 and _r["trouble"] == 142 and _r["worst"] == 3
+      and [(l["key"], l["sections"]) for l in _r["levels"]] == [("normal", 115), ("partly", 48), ("covered", 94)]
+      and all(sg["level"] in (1, 2, 3) and sg["lines"] and all(len(pt) == 2 and 38 < pt[0] < 43 and -100 < pt[1] < -94 for ln in sg["lines"] for pt in ln) for sg in _r["segments"])
+      and all(_r["colors"][str(n)].startswith("#") for n in range(1, 6)))
+if not checks[-1]: print("   ", {k: v for k, v in _r.items() if k != "segments"})
+check("roads: the list of trouble is nearest first, with names short enough to read and plain sentences",
+      [n["miles_away"] for n in _r["nearest"]] == sorted(n["miles_away"] for n in _r["nearest"]) and len(_r["nearest"]) == 6
+      and _r["nearest"][0] == {"name": "NE 4, 3 miles west of Daykin to Plymouth", "level": 2, "text": "Partly covered with mixed snow, ice or slush", "miles_away": 0.2}
+      and _r["headline"].startswith("Snow or ice on 142 of 257 highway sections within 100 miles, 94 completely covered. Nearest: NE 4,"))
+if not checks[-1]: print("   ", _r["nearest"], _r["headline"])
+check("roads: the credit the data's licence asks for names the states it came from",
+      _r["attribution"] == "Roads: NE, KS 511 via Iowa DOT")
+check("roads: names and wording are tidied without inventing anything",
+      _rd.short_name("US 77", "US 77, between US 136; Court Street (Beatrice) and NE 41 (4 miles south of Cortland)") == "US 77, Beatrice to 4 miles south of Cortland"
+      and _rd.short_name("NE 4", "NE 4, between North Lincoln Avenue (near Plymouth) and US 136; West Court Street (Beatrice)") == "NE 4, Plymouth to Beatrice"
+      and _rd.short_name("NE 1", "NE 1, between A and B (near Elmwood)") == "NE 1 near Elmwood" and _rd.short_name("KS 110", "KS 110") == "KS 110"
+      and _rd.short_name("", "") == "Road" and _rd.short_name(None, "Some county road") == "Some county road"
+      and _rd.sentence("Compacted Snow On Roadway,visibility Is Half A Mile Or Less") == "Compacted snow on roadway, visibility is half a mile or less"
+      and _rd.sentence("") == "" and _rd.sentence(None) == "")
+check("roads: a closed road is closed whatever number it is filed under, and a section with no report is left out",
+      _rd.level_of(0, "Road Closed") == 5 and _rd.level_of(3, "Impassable") == 5 and _rd.level_of(1, "Travel Not Advised") == 4 and _rd.level_of(2, "Partially Covered") == 2
+      and _rd.level_of(None, None) == 0 and _rd.level_of("x", "") == 0 and _rd.level_of(9, "") == 0 and _rd.level_of(0, "") == 0)
+def _road(code, headline, coords, read=None, kind="LineString", **more):
+    return {"type": "Feature", "geometry": {"type": kind, "coordinates": coords} if coords is not None else None,
+            "properties": {"ROUTE_NAME": "US 6", "SEGMENT_NAME": "US 6, between A (Milford) and B (Lincoln)", "HEADLINE": headline, "DESCRIPTION": headline,
+                           "ROAD_CONDITION": code, "SOURCE": "Nebraska DOT", "FMEDATA_READ": read or _rnow.timestamp() * 1000, **more}}
+_odd = _rd.parse({"features": [
+    _road(0, "Road Closed", [[-97.0, 40.4], [-96.9, 40.4]]),
+    _road(4, "Travel Not Advised", [[[-97.2, 40.3], [-97.1, 40.3]], [[-97.1, 40.3], [-97.05, 40.31]]], kind="MultiLineString"),
+    _road(1, "Seasonal Roadway Conditions", [[-97.0, 40.2], [-96.9, 40.2]]),
+    _road(None, None, [[-97.0, 40.1], [-96.9, 40.1]]),              # no report
+    _road(3, "Completely Covered", None),                             # no line
+    _road(3, "Completely Covered", [[-97.0, 40.0]]),                  # a single point is not a line
+    _road(3, "Completely Covered", [[-97.0, "north"], [-96.9, 40.0]]),  # nonsense in the line
+    _road(3, "Completely Covered", [[-97.0, 400.0], [-96.9, 40.0]]),  # off the map
+    {"type": "Feature"}, {"properties": None, "geometry": None},
+]}, settings, now=_rnow)
+check("roads: closed and no-travel roads, lines in several parts, and broken entries are all handled",
+      _odd["sections"] == 3 and _odd["worst"] == 5 and [(l["key"], l["sections"]) for l in _odd["levels"]] == [("normal", 1), ("no_travel", 1), ("closed", 1)]
+      and len(next(sg for sg in _odd["segments"] if sg["level"] == 4)["lines"]) == 2 and ", 1 closed, 1 with travel not advised" in _odd["headline"])
+if not checks[-1]: print("   ", {k: v for k, v in _odd.items() if k != "segments"})
+_calm = _rd.parse({"features": [_road(1, "Seasonal Roadway Conditions", [[-97.0, 40.2], [-96.9, 40.2]])]}, settings, now=_rnow)
+check("roads: with every road normal there is a map to draw but nothing for the ticker", _calm["covered"] and _calm["trouble"] == 0 and _calm["headline"] == "" and _calm["nearest"] == [])
+_oldr = _rd.parse(_cp.deepcopy(_rraw), settings, now=_rnow + timedelta(hours=_rd.STALE_HOURS, minutes=5))
+_nowhere = _rd.parse({"features": []}, settings, now=_rnow)
+check("roads: reports the service has stopped refreshing are not drawn as if they were current, and a home outside the region gets nothing rather than 'roads normal'",
+      _oldr["stale"] and not _oldr["covered"] and _oldr["segments"] == [] and _oldr["headline"] == "" and _oldr["trouble"] == 0
+      and not _nowhere["covered"] and not _nowhere["stale"] and _nowhere["segments"] == [] and _nowhere["updated"] is None)
+_kept = _rd.current(_r, _rnow + timedelta(hours=1))
+_dropped = _rd.current(_r, _rnow + timedelta(hours=_rd.STALE_HOURS, minutes=1))
+check("roads: with the internet down, the saved reports leave the map once they are three hours old",
+      _kept is _r and _dropped["stale"] and not _dropped["covered"] and _dropped["segments"] == [] and _dropped["headline"] == "" and _r["segments"]
+      and _rd.current({"updated": None, "segments": [1]})["segments"] == [] and _rd.current({"updated": "rubbish", "segments": [1]})["segments"] == [])
+_rasked = []
+def _iowa(request):
+    q = dict(request.url.params)
+    _rasked.append(q)
+    off = int(q["resultOffset"])
+    feats = [_road(2, "Partially Covered", [[-97.0, 40.2 + i / 1000], [-96.9, 40.2 + i / 1000]]) for i in range(off, min(off + 2, 5))]
+    return _hx.Response(200, json={"type": "FeatureCollection", "features": feats, **({"properties": {"exceededTransferLimit": True}} if off + 2 < 5 else {})})
+async def _roads_fetch(handler, st=settings):
+    async with _hx.AsyncClient(transport=_hx.MockTransport(handler)) as c:
+        return await _rd.fetch(c, st)
+_rf = _aio.run(_roads_fetch(_iowa))
+check("roads: the request asks for roads round the home location only, and a long answer is read page by page",
+      _rf["sections"] == 5 and [q["resultOffset"] for q in _rasked] == ["0", "2", "4"] and _rasked[0]["geometry"] == "-97.0012,40.3039"
+      and _rasked[0]["distance"] == "100" and _rasked[0]["units"] == "esriSRUnit_StatuteMile" and _rasked[0]["f"] == "geojson" and "key" not in _rasked[0] and "token" not in _rasked[0])
+if not checks[-1]: print("   ", _rf["sections"], _rasked)
+def _road_fails(handler):
+    try:
+        _aio.run(_roads_fetch(handler))
+    except Exception as exc:  # noqa: BLE001
+        return type(exc).__name__
+    return ""
+check("roads: an error the service reports inside an 'OK' answer counts as a failure, as does a refusal",
+      _road_fails(lambda r: _hx.Response(200, json={"error": {"code": 400, "message": ""}})) == "RuntimeError"
+      and _road_fails(lambda r: _hx.Response(200, json=["x"])) == "RuntimeError" and _road_fails(lambda r: _hx.Response(503)) == "HTTPStatusError")
+def _rset(**roads_cfg):
+    cfg = _cp.deepcopy(settings.cfg); cfg["roads"] = roads_cfg
+    return _dcl.replace(settings, cfg=cfg)
+check("roads: the distance setting is kept between 10 and 200 miles, and an unknown choice means 'all'",
+      _rd.miles(_rset(miles=5)) == 10 and _rd.miles(_rset(miles=900)) == 200 and _rd.miles(_rset(miles="far")) == 100 and _rd.miles(_rset()) == 100 and _rd.miles(_rset(miles="45")) == 45
+      and _rd.show(_rset(show="TROUBLE")) == "trouble" and _rd.show(_rset(show="purple")) == "all" and _rd.show(_rset()) == "all")
+async def _road_sources(st):
+    async with _hx.AsyncClient() as c:
+        return _main.build_sources(st, c)
+def _no_radar():
+    st = _rset(show="all"); st.cfg["panels"] = {**st.cfg["panels"], "radar": False}
+    return st
+_on, _off, _nomap = _aio.run(_road_sources(_rset(show="all"))), _aio.run(_road_sources(_rset(show="off"))), _aio.run(_road_sources(_no_radar()))
+check("roads: the reports are fetched every ten minutes, and not at all when switched off or when the radar panel is off",
+      "roads" in _on and _on["roads"][0].interval() == 600 and _on["roads"][0].live is _rd.current and "roads" not in _off and "radar" in _off and "roads" not in _nomap)
+_rc, _re = _manage.validate_config({"roads": {"show": "Trouble", "miles": "60", "ticker": False}})
+_rc2, _re2 = _manage.validate_config({"roads": {"show": "everything", "miles": 5000}})
+_rc3, _re3 = _manage.validate_config({"roads": {}})
+check("roads: the settings page's choices are checked before they are saved",
+      _rc["roads"] == {"show": "trouble", "miles": 60, "ticker": False} and not _re and len(_re2) == 2 and _rc3["roads"] == {"show": "all", "miles": 100, "ticker": True} and not _re3)
+if not checks[-1]: print("   ", _rc, _re, _re2, _rc3, _re3)
+_rh, _rp = _schema.check({"roads": {"show": "sideways", "miles": 9999, "ticker": True}}, _config.DEFAULTS)
+check("roads: a mistake typed into the settings file by hand falls back to the built-in value with a plain message",
+      _rh["roads"] == {"show": "all", "miles": 100, "ticker": True} and len(_rp) == 2 and "roads.show" in _rp[0] and "roads.miles" in _rp[1])
+if not checks[-1]: print("   ", _rh, _rp)
+_yw, _ywp = _schema.check({"roads": {"show": False}, "display": {"control": False}, "now_playing": {"provider": False}, "chronalert": {"mode": False}, "units": False, "photos": {"order": True}}, _config.DEFAULTS)
+check("settings file: 'off' typed without quotes means off (YAML reads it as a yes/no), for every setting that has an off choice",
+      _yw["roads"]["show"] == "off" and _yw["display"]["control"] == "off" and _yw["now_playing"]["provider"] == "off" and _yw["chronalert"]["mode"] == "off"
+      and _yw["units"] == "imperial" and _yw["photos"]["order"] == "shuffle" and len(_ywp) == 2)
+if not checks[-1]: print("   ", _yw, _ywp)
+_tvroads = (ROOT / "static" / "tv" / "06-weather.js").read_text(encoding="utf-8")
+check("roads: each map keeps one drawing surface for the road lines however often they are redrawn",
+      _tvroads.count("L.canvas(") == 1 and "if (!map.roadSurface) map.roadSurface = L.canvas(" in _tvroads)
 
 print(f"\n{sum(checks)}/{len(checks)} checks passed")
 sys.exit(0 if all(checks) else 1)

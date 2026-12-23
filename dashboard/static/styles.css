@@ -370,7 +370,23 @@ body.night .sports .kick .v { text-shadow: none; }
 .leaflet-container { background: #0b0f14; font-family: inherit; }
 .leaflet-control-attribution { display: none; }
 .radar-time { position: absolute; left: 0.9rem; bottom: 0.75rem; z-index: 500; font-size: 1.1rem; font-weight: 600; background: rgba(0,0,0,0.55); padding: 0.2rem 0.6rem; border-radius: 0.4rem; }
-.radar-attrib { position: absolute; right: 0.9rem; bottom: 0.75rem; z-index: 500; font-size: 0.75rem; color: var(--text-2); background: rgba(0,0,0,0.55); padding: 0.15rem 0.5rem; border-radius: 0.4rem; }
+.radar-attrib { position: absolute; right: 0.9rem; bottom: 0.75rem; z-index: 500; font-size: 0.75rem; color: var(--text-2); background: rgba(0,0,0,0.55); padding: 0.15rem 0.5rem; border-radius: 0.4rem; max-width: calc(100% - 9.5rem); text-align: right; }  /* wraps rather than run under the time on the left */
+/* Road conditions on the radar map: a colour key, and on the Weather page the nearest roads with snow or ice. */
+.radar-roads { position: absolute; left: 0.9rem; top: 0.75rem; z-index: 500; max-width: calc(100% - 1.8rem); font-size: 0.95rem; background: rgba(0,0,0,0.62); padding: 0.3rem 0.7rem; border-radius: 0.5rem; }
+.radar-roads .rr-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.9rem; }
+.radar-roads .rr-head > b { letter-spacing: 0.12em; text-transform: uppercase; font-size: 0.8rem; color: var(--text-2); }
+.radar-roads i { display: inline-block; width: 0.75rem; height: 0.75rem; border-radius: 50%; margin-right: 0.4rem; vertical-align: -0.05em; flex: none; }
+.radar-roads em { font-style: normal; color: var(--text-2); }
+.radar-roads .rr-key { font-weight: 600; white-space: nowrap; }
+.radar-roads .rr-when { color: var(--muted); font-size: 0.8rem; }
+.radar-roads .rr-list { display: none; list-style: none; margin: 0.35rem 0 0.1rem; padding: 0; }
+.radar-roads .rr-list li { display: grid; grid-template-columns: auto 1fr auto; column-gap: 0.1rem; align-items: baseline; padding: 0.12rem 0; }
+.radar-roads .rr-list li b { font-weight: 600; }
+.radar-roads .rr-list li span { grid-column: 2; grid-row: 2; color: var(--text-2); font-size: 0.85rem; }
+.radar-roads .rr-list li em { grid-column: 3; grid-row: 1; padding-left: 0.8rem; }
+body.page-weather .radar-roads { font-size: 1.05rem; }
+body.page-weather .radar-roads .rr-list { display: block; }
+.ticker-item.roads .src { color: #6cc4ff; }
 .radar-here { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); border: 2px solid #fff; box-shadow: 0 0 0 4px rgba(90,169,255,0.35); }
 
 /* ---- news ticker ---- */

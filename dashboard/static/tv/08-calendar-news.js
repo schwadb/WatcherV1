@@ -119,12 +119,13 @@
   }
 
   // ---------- news ticker --------------------------------------------------------------------
-  const ticker = { pending: null, track: null, headlines: [], extras: { note: "", messages: [] } };
+  const ticker = { pending: null, track: null, headlines: [], extras: { note: "", messages: [], roads: "" } };
   /** Headlines plus the house note and family messages (first, and again mid-list so they come round twice a loop). */
   function tickerItems() {
     const own = [];
     if (ticker.extras.note) own.push({ kind: "note", source: "Note", title: ticker.extras.note });
     for (const m of ticker.extras.messages) own.push({ kind: "message", source: m.from || "Message", title: m.text });
+    if (ticker.extras.roads) own.push({ kind: "roads", source: "Roads", title: ticker.extras.roads });
     const news = ticker.headlines;
     if (!own.length) return news;
     const mid = Math.floor(news.length / 2);

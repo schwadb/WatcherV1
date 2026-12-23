@@ -7,6 +7,7 @@ Raspberry Pi 5 (or Pi 4) plugged into a TV or monitor. It shows:
 - **Current weather, an hourly strip and a 5-day outlook**, plus a "rain starts around 4:15 PM" line from the 15-minute nowcast, a sunrise-to-sunset arc, an animated conditions icon, UV, air quality and moon phase (Open-Meteo, no account needed)
 - **Severe weather banner** for active National Weather Service watches and warnings (US)
 - **Live animated radar** for the last two hours (RainViewer, no account needed)
+- **Winter road conditions** on the radar map: every highway near home in the Nebraska 511 colours, and the nearest roads with snow or ice by name (no account needed)
 - **Stocks** (Finnhub, free API key) and a **favorite team tile** with record, next game and last result (ESPN)
 - **Your calendars**, as many as you like, each in its own color (published ICS links, no Microsoft or Google developer setup)
 - **Photo slideshow** from photos you add from your phone, captioned with where and when they were taken, with **"on this day"** memories first, and famous paintings mixed in
@@ -372,6 +373,55 @@ Settings → Weather & radar → **Radar source**. All are free and need no key:
 
 Radar zoom: 5 shows several states, 7 a region, 9–10 a county or town. The
 NWS sources stay sharp up to 10; RainViewer is best at 6–7.
+
+### Road conditions (Nebraska 511)
+
+In winter the radar map also shows the state of the highways near home, in
+the same colours the Nebraska 511 map uses:
+
+| Colour | Meaning |
+|---|---|
+| Thin green | Normal for the season |
+| Blue | Partly covered with snow, ice or slush |
+| Pink | Completely covered |
+| Purple | Travel not advised |
+| Red | Closed |
+
+A box in the corner of the map adds up the miles of highway in each state
+of trouble, with the time of the latest report. On the **Weather** page,
+where the map is bigger, the box also lists the four nearest roads with
+snow or ice, nearest first ("NE 4, Plymouth to Beatrice · partly covered
+with mixed snow, ice or slush · 1 mi"). When any road nearby is not normal,
+the news ticker mentions it too. The storm-mode radar shows the same lines.
+
+Settings → Weather & radar:
+
+- **Road conditions on the radar map:** every highway, only the roads with
+  snow or ice, or off.
+- **…for roads within this many miles:** 10 to 200 (100 to start with).
+- **Mention snowy or icy roads in the news ticker.**
+
+Where it comes from: Nebraska 511 does not publish a data feed of its own,
+so the dashboard reads the open map layer the Iowa DOT keeps for the whole
+region. It carries the road reports of Nebraska, Kansas, Missouri, South
+Dakota, North Dakota, Minnesota, Wisconsin and Illinois, each taken from
+that state's 511 service, so roads just over the state line show too. It is
+free, needs no account or key, and is refreshed every 10 minutes from
+15 October to 15 April (less often in summer, when there is nothing to
+report). The dashboard asks every 10 minutes. The credit line on the map
+("Roads: NE 511 via Iowa DOT") is a condition of using the data.
+
+Good to know:
+
+- It covers state highways and interstates, not county roads or city streets.
+- It shows snow and ice only. Crashes, roadworks and the 511 cameras are not
+  part of this feed.
+- The Iowa DOT translates each state's wording into one shared scale, and
+  says itself that small differences from the state's own map can happen.
+  For a trip, check [511.nebraska.gov](https://511.nebraska.gov/) or call 511.
+- If the reports stop arriving, the lines come off the map after three
+  hours rather than show old snow as if it were current.
+- Outside those eight states the map simply stays as it was.
 
 ### The news ticker
 

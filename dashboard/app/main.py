@@ -32,6 +32,7 @@ from .sources import packages as packages_src
 from .sources import photos as photos_src
 from .screen import DisplayState, display_scheduler
 from .sources import radar as radar_src
+from .sources import roads as roads_src
 from .sources import spotify as spotify_src
 from .sources import sports as sports_src
 from .sources import stocks as stocks_src
@@ -62,6 +63,7 @@ def build_sources(settings: Settings, client: httpx.AsyncClient) -> dict[str, tu
             "weather": partial(mock.weather, settings),
             "alerts": partial(mock.alerts, settings),
             "radar": partial(mock.radar, settings),
+            "roads": partial(mock.roads, settings),
             "stocks": partial(mock.stocks, settings),
             "calendar": partial(mock.calendar, settings),
             "news": partial(mock.news, settings),
@@ -73,6 +75,7 @@ def build_sources(settings: Settings, client: httpx.AsyncClient) -> dict[str, tu
             "weather": partial(weather_src.fetch, client, settings),
             "alerts": partial(alerts_src.fetch, client, settings),
             "radar": partial(radar_src.fetch, client, settings),
+            "roads": partial(roads_src.fetch, client, settings),
             "stocks": partial(stocks_src.fetch, client, settings),
             "calendar": partial(calendar_src.fetch, client, settings),
             "news": partial(news_src.fetch, client, settings),
@@ -102,6 +105,8 @@ def build_sources(settings: Settings, client: httpx.AsyncClient) -> dict[str, tu
     for name in ("radar", "stocks", "calendar", "news", "photos"):
         if not settings.panel(name):
             fetchers.pop(name, None)
+    if "radar" not in fetchers or roads_src.show(settings) == "off":  # the road lines are drawn on the radar map
+        fetchers.pop("roads", None)
     if "photos" not in fetchers:
         fetchers.pop("album", None)
 
@@ -109,6 +114,7 @@ def build_sources(settings: Settings, client: httpx.AsyncClient) -> dict[str, tu
         "weather": lambda: minutes("weather") * 60,
         "alerts": lambda: minutes("weather", "alerts_refresh_minutes") * 60,
         "radar": lambda: minutes("radar") * 60,
+        "roads": lambda: roads_src.REFRESH_MINUTES * 60.0,
         "stocks": lambda: stocks_src.interval_seconds(settings),
         "calendar": lambda: minutes("calendar") * 60,
         "news": lambda: minutes("news") * 60,
@@ -130,6 +136,8 @@ def build_sources(settings: Settings, client: httpx.AsyncClient) -> dict[str, tu
         m_cache.max_age = lambda: markets_src.max_age_seconds(settings)  # the wait for the next snapshot is not its age limit
     if "alerts" in sources:  # a saved warning must not outlive its end time
         sources["alerts"][0].live = alerts_src.current
+    if "roads" in sources:  # with the internet down, this morning's snow must not stay on the map as "now"
+        sources["roads"][0].live = roads_src.current
     if "stocks" in sources:  # the wait is cut short at the bell, so judge "out of date" by the plain refresh time
         sources["stocks"][0].max_age = lambda: 3 * 60 * float(settings.cfg["stocks"]["refresh_minutes_open" if stocks_src.market_open() else "refresh_minutes_closed"])
     if "album" in sources:  # new album photos should reach the slideshow straight away, not at the next scan
@@ -171,7 +179,7 @@ async def reapply_audio_output(settings: Settings) -> None:
 # data and its place in the queue, so saving one card does not make the dashboard re-ask every service.
 COMMON_SETTINGS = ("location", "units", "clock", "panels", "pages")
 SOURCE_SETTINGS = {
-    "weather": ("weather",), "alerts": ("weather",), "radar": ("radar",), "stocks": ("stocks",),
+    "weather": ("weather",), "alerts": ("weather",), "radar": ("radar",), "roads": ("roads",), "stocks": ("stocks",),
     "calendar": ("calendars", "calendar", "countdowns"), "news": ("news",), "photos": ("photos",), "art": ("photos",),
     "sports": ("sports",), "nowplaying": ("now_playing",), "packages": ("todo",), "markets": ("markets",), "album": ("photos",),
 }

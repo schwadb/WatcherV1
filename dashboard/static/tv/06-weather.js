@@ -201,9 +201,10 @@
       radar.map.createPane("labels").style.zIndex = 450;  // city names and borders sit above the radar
       if (d.labels_template) L.tileLayer(d.labels_template, { pane: "labels", maxZoom: 14 }).addTo(radar.map);
       L.marker(d.center, { icon: L.divIcon({ className: "radar-here", iconSize: [14, 14] }), interactive: false }).addTo(radar.map);
-      $("radar-attrib").textContent = [d.attribution, d.basemap_attribution].filter(Boolean).join(" · ");
+      radar.credit = [d.attribution, d.basemap_attribution]; radarCredit();
       setTimeout(() => radar.map.invalidateSize(), 300);
       if (takeover.shown && !takeover.map) setupTakeoverMap();  // an alert arrived before the radar did
+      drawRoads();  // the road reports arrived before the map did
     }
     const signature = d.wms ? `wms:${d.wms.url}|${d.wms.layers}` : d.tile_template;
     if (radar.template !== signature) {  // provider changed: drop everything
@@ -213,7 +214,7 @@
       radar.wms = d.wms || null;
       radar.maxNative = d.max_native_zoom || 7;
       radar.tileTemplate = d.tile_template || "";
-      $("radar-attrib").textContent = [d.attribution, d.basemap_attribution].filter(Boolean).join(" · ");
+      radar.credit = [d.attribution, d.basemap_attribution]; radarCredit();
     }
     const wanted = new Set(d.frames.map((f) => f.path));
     for (const [path, layer] of radar.layers) {
@@ -231,6 +232,69 @@
     if (takeover.map) syncTakeoverLayers();
     if (!timers.has("radar:frame")) startRadarLoop();
   }
+  function radarCredit() {
+    const road = roads.data && roads.data.covered ? roads.data.attribution : "";
+    $("radar-attrib").textContent = [...(radar.credit || []), road].filter(Boolean).join(" · ");
+  }
+
+  // ---------- road conditions on the radar map (Nebraska 511 and its neighbours) ----------------
+  const roads = { data: null, layers: new Map() };
+  const ROAD_GREY = "#aaaaaa";
+  function roadColor(d, level) {
+    const c = (d.colors || {})[level];
+    return /^#[0-9a-f]{6}$/i.test(c || "") ? c : ROAD_GREY;
+  }
+  /** The road lines for one map. Each map keeps a single drawing surface for them, however often they are redrawn. */
+  function roadLayer(map, d) {
+    if (!map.getPane("roads")) { const pane = map.createPane("roads"); pane.style.zIndex = 430; pane.style.pointerEvents = "none"; }  // above the radar, under the town names
+    if (!map.roadSurface) map.roadSurface = L.canvas({ pane: "roads", padding: 0.3 });
+    const renderer = map.roadSurface, group = L.layerGroup();
+    const k = Math.max(1, window.innerWidth / 1920);
+    const troubleOnly = cfg("roads.show", "all") === "trouble";
+    for (const s of [...d.segments].sort((a, b) => a.level - b.level)) {  // the worst roads are drawn last, on top
+      const trouble = s.level > 1;
+      if (!trouble && troubleOnly) continue;
+      if (trouble) L.polyline(s.lines, { renderer, color: "#000", weight: 6.5 * k, opacity: 0.6, interactive: false }).addTo(group);  // a dark edge, so the colour reads over rain and snow
+      L.polyline(s.lines, { renderer, color: roadColor(d, s.level), weight: (trouble ? 3.5 : 1.5) * k, opacity: trouble ? 1 : 0.5, interactive: false }).addTo(group);
+    }
+    return group.addTo(map);
+  }
+  function drawRoads() {
+    const d = roads.data;
+    if (!d || !window.L || !radar.map) return;
+    const version = [d.covered, d.updated, d.sections, d.trouble].join("|");
+    for (const map of [radar.map, takeover.map]) {
+      if (!map) continue;
+      const old = roads.layers.get(map);
+      if (old && old.version === version) continue;  // the same reports as last time: leave the lines alone
+      if (old) map.removeLayer(old);
+      roads.layers.delete(map);
+      if (d.covered) roads.layers.set(map, Object.assign(roadLayer(map, d), { version }));
+    }
+    radarCredit();
+    const box = $("radar-roads");
+    box.classList.toggle("hidden", !d.covered);
+    const line = cfg("roads.ticker", true) && d.covered ? d.headline || "" : "";
+    if (line !== ticker.extras.roads) {
+      const wordingOnly = !!line && !!ticker.extras.roads;  // the numbers change all through a storm: those wait for the ticker's next lap rather than restart it
+      ticker.extras.roads = line;
+      scheduleTicker(!wordingOnly);
+    }
+    if (!d.covered) { box.innerHTML = ""; return; }
+    const dot = (level) => `<i style="background:${roadColor(d, level)}"></i>`;
+    const bad = (d.levels || []).filter((l) => l.level > 1);
+    const key = bad.length
+      ? bad.map((l) => `<span class="rr-key">${dot(l.level)}${escapeHTML(l.label)} <em>${Number(l.miles) || 0} mi</em></span>`).join("")
+      : `<span class="rr-key">${dot(1)}Normal within ${Number(d.radius_miles) || 0} miles</span>`;
+    const when = d.updated ? `<span class="rr-when">${escapeHTML(fmtTime(new Date(d.updated)))}</span>` : "";
+    const list = (d.nearest || []).slice(0, 4).map((r) =>
+      `<li>${dot(r.level)}<b>${escapeHTML(r.name)}</b><span>${escapeHTML(r.text)}</span><em>${r.miles_away < 1 ? "&lt;1 mi" : Math.round(r.miles_away) + " mi"}</em></li>`).join("");
+    box.dataset.worst = String(d.worst || 0);
+    box.innerHTML = `<div class="rr-head"><b>Roads</b>${key}${when}</div>${list ? `<ul class="rr-list">${list}</ul>` : ""}`;
+  }
+  function renderRoads(d) { roads.data = d; drawRoads(); }
+  function clearRoads() { renderRoads({ covered: false, segments: [] }); }
+
   function startRadarLoop() {
     const frameMs = cfg("radar.frame_ms", 600);
     function step() {

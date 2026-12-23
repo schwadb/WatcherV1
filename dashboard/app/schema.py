@@ -44,6 +44,7 @@ RULES: dict[str, tuple] = {
     "chronalert.mode": _choice("off", "rotate", "button"), "chronalert.open_mode": _choice("iframe", "window"),
     "chronalert.show_seconds": _num(10, 3600), "chronalert.photo_seconds": _num(10, 3600),
     "globe.port": _num(1024, 65535),
+    "roads.show": _choice("all", "trouble", "off"), "roads.miles": _num(10, 200),
     "radar.refresh_minutes": _num(*_MINUTES), "radar.zoom": _num(4, 12), "radar.frame_ms": _num(100, 5000),
     "stocks.refresh_minutes_open": _num(*_MINUTES), "stocks.refresh_minutes_closed": _num(*_MINUTES),
     "calendar.days_ahead": _num(1, 14), "calendar.refresh_minutes": _num(*_MINUTES),
@@ -149,6 +150,17 @@ def _rule_problem(key: str, value: Any) -> str | None:
     return None
 
 
+def _yaml_word(key: str, value: Any) -> Any:
+    """`show: off` typed without quotes reaches us as the yes/no value False, because YAML reads off, on, yes
+    and no that way. Where the word is one of the setting's choices, it is plainly what was meant."""
+    rule = RULES.get(key)
+    if isinstance(value, bool) and rule and rule[0] == "choice":
+        for word in (("on", "yes") if value else ("off", "no")):
+            if word in rule[1]:
+                return word
+    return value
+
+
 def check(user_cfg: Any, defaults: dict[str, Any], file_name: str = "config.yaml") -> tuple[dict[str, Any], list[str]]:
     """(the settings to use, what was wrong). Never raises; whatever is wrong is replaced by the built-in value."""
     if not isinstance(user_cfg, dict):
@@ -186,6 +198,7 @@ def check(user_cfg: Any, defaults: dict[str, Any], file_name: str = "config.yaml
             if sub not in default:
                 kept[sub] = inner  # not known here: left alone
                 continue
+            inner = _yaml_word(key, inner)
             inner, why = _shape_problem(key, inner, default[sub])
             if not why:
                 why = _rule_problem(key, inner)
